@@ -349,6 +349,7 @@ def _serve_player_page(stream_name):
             video.style.display = 'none';
         }}
     </script>
+    <a href="/source" target="_blank" rel="noopener" style="position: fixed; right: 6px; bottom: 4px; font: 10px sans-serif; color: #888;">Source code</a>
 </body>
 </html>"""
     resp = Response(html_body, status=200, mimetype='text/html')

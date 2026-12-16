@@ -1,3 +1,8 @@
+# The source code of this version, without passwords or feeds filled in on this machine
+FROM python:3.11-slim-bookworm AS source
+COPY . /src/
+RUN python /src/utils/make_source.py /src /source.zip
+
 FROM python:3.11-slim-bookworm
 
 # ffmpeg (with SRT), iproute2 (network adapter list in Settings), openssl (RTSPS cert),
@@ -78,6 +83,8 @@ COPY web/ /opt/app/web/
 # Default feed/MediaMTX config; copied to /opt/app/config on first start
 COPY mediaMTX.yml /opt/app/defaults/mediaMTX.yml
 COPY docker/start.sh /opt/app/start.sh
+# The web page offers the source code at /source, as the license asks
+COPY --from=source /source.zip /opt/app/source.zip
 # (the default config ships with no feeds: adapter names differ on every machine)
 RUN sed -i 's/\r$//' /opt/app/start.sh /opt/app/defaults/mediaMTX.yml && chmod +x /opt/app/start.sh \
     && sed -i '/# BEGIN MULTICAST PATHS/,/# END MULTICAST PATHS/{//!d}' /opt/app/defaults/mediaMTX.yml \

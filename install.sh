@@ -339,7 +339,8 @@ mkdir -p "$INSTALL_DIR"/{config,data/streams,data/logs,data/hls,data/certs}
 
 if [ "$SRC" != "$INSTALL_DIR" ]; then
     info "Copying program files..."
-    items=(Dockerfile docker docker-compose.yml .dockerignore .env.example requirements.txt main.py vpn_agent.py app shared utils web mediaMTX.yml install.sh)
+    items=(Dockerfile docker docker-compose.yml .dockerignore .env.example requirements.txt main.py vpn_agent.py app shared utils web mediaMTX.yml install.sh
+           LICENSE NOTICE.md licenses README.md INSTALL-LINUX.md pi-image)
     [ -d "$SRC/scripts" ] && items+=(scripts)
     present=(); for i in "${items[@]}"; do [ -e "$SRC/$i" ] && present+=("$i"); done
     # replace code folders cleanly so deleted files don't linger

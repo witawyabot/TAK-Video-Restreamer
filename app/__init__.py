@@ -114,6 +114,8 @@ def create_app():
     
     # Register blueprints
     app.register_blueprint(health_bp)
+    from app.api.source import source_bp
+    app.register_blueprint(source_bp)
     app.register_blueprint(streams_bp)
     app.register_blueprint(recordings_bp)
     app.register_blueprint(settings_bp)

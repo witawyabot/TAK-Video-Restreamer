@@ -6,6 +6,7 @@ pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{pad
 <h2 id="table-of-contents">Table of Contents</h2>
 <ul>
 <li><a href="#overview">Overview</a></li>
+<li><a href="#which-version-to-use">Which version to use</a></li>
 <li><a href="#security-notice">Security Notice</a></li>
 <li><a href="#features">Features</a></li>
 <li><a href="#quick-start">Quick Start</a></li>
@@ -39,6 +40,34 @@ pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{pad
 <li><strong>MPEG-TS demuxing</strong> — UAS/drone feeds carrying MPEG-TS over RTSP are automatically unwrapped into elementary tracks so CloudTAK and other external consumers can play them directly</li>
 </ul>
 <hr />
+<h2 id="which-version-to-use">Which version to use</h2>
+<table>
+<thead>
+<tr>
+<th>You have</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Any machine with Docker</td>
+<td><code>docker compose -f docker-compose.standalone.yml up -d --build</code>, see <a href="../DOCKER.md">DOCKER.md</a></td>
+</tr>
+<tr>
+<td>Linux or a Raspberry Pi, with multicast feeds or the VPN page</td>
+<td><code>sudo bash install.sh</code>, see <a href="Raspberry%20Pi%20Guide.html">INSTALL-LINUX.md</a></td>
+</tr>
+<tr>
+<td>A Raspberry Pi SD card, made on a Windows PC</td>
+<td><code>build-pi-image.ps1</code>, see <a href="Raspberry%20Pi%20Guide.html">INSTALL-LINUX.md</a></td>
+</tr>
+<tr>
+<td>Windows without Docker</td>
+<td><code>setup.bat</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
 <h2 id="security-notice">Security Notice</h2>
 <p>Out of the box the server has the well-known sign-in <code>admin</code> / <code>changeme</code>. Until a new password is chosen, only signing in and choosing one works; everything else answers "choose a new password first".</p>
 <p><strong>Video feeds are open.</strong> Anyone who can reach the video ports (8554, 8555, 8888, 8890, 1935) or <code>/hls/</code> on the web port can watch, send or replace feeds without signing in. Keep the restreamer on a VPN or trusted network, or behind a firewall.</p>
@@ -55,13 +84,13 @@ pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{pad
 <tr>
 <td><code>ADMIN_PASSWORD</code></td>
 <td><code>changeme</code></td>
-<td><a href="../Program/docker-compose.yml">docker-compose.yml</a> / env var</td>
+<td><a href="../docker-compose.yml">docker-compose.yml</a> / env var</td>
 <td>Full admin access to the Web UI and REST API.</td>
 </tr>
 <tr>
 <td><code>ADMIN_USERNAME</code></td>
 <td><code>admin</code></td>
-<td><a href="../Program/docker-compose.yml">docker-compose.yml</a> / env var</td>
+<td><a href="../docker-compose.yml">docker-compose.yml</a> / env var</td>
 <td>Pair with a strong password.</td>
 </tr>
 <tr>
@@ -2825,6 +2854,8 @@ Check the FFmpeg log at <code>data/logs/ffmpeg/{stream}.log</code>. Common cause
 <h3 id="ipv6-resolution-on-windows">IPv6 Resolution on Windows</h3>
 <p>On Windows, <code>localhost</code> may resolve to <code>::1</code> (IPv6) before <code>127.0.0.1</code> (IPv4). If MediaMTX binds on <code>0.0.0.0</code> (IPv4 only), connections from FFmpeg or internal HTTP clients will hang indefinitely. All internal defaults now use <code>127.0.0.1</code> explicitly. If you override <code>MEDIAMTX_API_URL</code>, <code>MEDIAMTX_RTSP_URL</code>, or <code>MEDIAMTX_HLS_URL</code>, use <code>127.0.0.1</code> instead of <code>localhost</code>.</p>
 <h2 id="license">License</h2>
+<p>This is a modified version of <a href="https://github.com/raytheonbbn/tak-video-restreamer">TAK Video Restreamer by RTX BBN Technologies</a>, last changed on 16 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see <a href="../LICENSE">LICENSE</a>, and <a href="../NOTICE.md">NOTICE.md</a> for the changes and the other software used. Everyone who uses the web page can download the source code there (<code>/source</code>).</p>
+<p>The notice of the original version:</p>
 <p>This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
  Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.</p>
 <p>This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.

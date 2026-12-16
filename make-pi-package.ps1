@@ -18,7 +18,8 @@ $root  = Join-Path $stage $name
 
 $items = 'Dockerfile','docker','docker-compose.yml','.dockerignore','.env.example',
          'requirements.txt','main.py','vpn_agent.py','app','shared','utils','web','scripts',
-         'mediaMTX.yml','install.sh','INSTALL-LINUX.md','LICENSE','pi-image'
+         'mediaMTX.yml','install.sh','INSTALL-LINUX.md','LICENSE','NOTICE.md','licenses','README.md','DOCKER.md',
+         'Dockerfile.standalone','docker-compose.standalone.yml','pi-image'
 
 try {
     New-Item -ItemType Directory -Force $root | Out-Null

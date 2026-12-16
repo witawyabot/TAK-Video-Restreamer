@@ -6,6 +6,11 @@
 # or without compose: see DOCKER.md
 #
 # The VPN page and receiving multicast need host access: use docker-compose.yml on Linux for those.
+# The source code of this version, without passwords or feeds filled in on this machine
+FROM python:3.11-slim-bookworm AS source
+COPY . /src/
+RUN python /src/utils/make_source.py /src /source.zip
+
 FROM python:3.11-slim-bookworm
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -49,6 +54,8 @@ COPY utils/ /opt/app/utils/
 COPY web/ /opt/app/web/
 COPY mediaMTX.yml /opt/app/defaults/mediaMTX.yml
 COPY docker/start.sh /opt/app/start.sh
+# The web page offers the source code at /source, as the license asks
+COPY --from=source /source.zip /opt/app/source.zip
 # Line endings can be Windows ones, and the feed list starts empty
 RUN sed -i 's/\r$//' /opt/app/start.sh /opt/app/defaults/mediaMTX.yml && chmod +x /opt/app/start.sh \
     && sed -i '/# BEGIN MULTICAST PATHS/,/# END MULTICAST PATHS/{//!d}' /opt/app/defaults/mediaMTX.yml \

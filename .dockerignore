@@ -27,7 +27,6 @@ venv/
 venv_media/
 
 # Docker
-.dockerignore
 
 # IDE
 .vscode
@@ -62,12 +61,9 @@ api_test_results_*.json
 tests/
 
 # Documentation (not needed in container)
-README.md
 SECURITY-DEPLOYMENT-GUIDE.md
 MIGRATION-GUIDE.md
 DEVELOPER-REFERENCE.md
-*.md
-!requirements.txt
 
 # Archive
 archive/
@@ -81,7 +77,6 @@ archive/
 .env
 .env.local
 .env.*.local
-.env.example
 # Windows desktop bundle (not used in the Linux image)
 python-local/
 ffmpeg-local/
@@ -90,17 +85,16 @@ openssl-local/
 wheels/
 *.exe
 *.zip
-*.ps1
-*.bat
-*.vbs
 *.lnk
-*.ico
 config/
-.env.example
-install.sh
 tak-video-restreamer-image.tar*
-pi-image/
 *.img
 *.img.xz
 pi-image-output/
 *.tar.gz
+# Keys and settings of this machine
+*.key
+*.crt
+*.pem
+*.p12
+*.orig

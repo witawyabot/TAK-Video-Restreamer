@@ -3142,6 +3142,11 @@ If the server is restarted and old HLS segment files remain on disk from a previ
 On Windows, `localhost` may resolve to `::1` (IPv6) before `127.0.0.1` (IPv4). If MediaMTX binds on `0.0.0.0` (IPv4 only), connections from FFmpeg or internal HTTP clients will hang indefinitely. All internal defaults now use `127.0.0.1` explicitly. If you override `MEDIAMTX_API_URL`, `MEDIAMTX_RTSP_URL`, or `MEDIAMTX_HLS_URL`, use `127.0.0.1` instead of `localhost`.
 
 ## License
+
+This is a modified version of [TAK Video Restreamer by RTX BBN Technologies](https://github.com/raytheonbbn/tak-video-restreamer), last changed on 16 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for the changes and the other software used. Everyone who uses the web page can download the source code there (`/source`).
+
+The notice of the original version:
+
 This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
  Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
  

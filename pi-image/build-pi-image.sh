@@ -200,7 +200,7 @@ rm -f "$MNT/tmp/tak-setup.sh"
 step "4/5  Adding TAK Video Restreamer"
 mkdir -p "$MNT$APP"/{config,images,data/streams,data/logs,data/hls,data/certs}
 items=(Dockerfile docker docker-compose.yml .dockerignore .env.example requirements.txt main.py vpn_agent.py
-       app shared utils web mediaMTX.yml install.sh INSTALL-LINUX.md LICENSE scripts)
+       app shared utils web mediaMTX.yml install.sh INSTALL-LINUX.md LICENSE NOTICE.md licenses README.md pi-image scripts)
 present=(); for i in "${items[@]}"; do [ -e "$SRC/$i" ] && present+=("$i"); done
 tar -C "$SRC" --exclude='__pycache__' --exclude='*.pyc' -cf - "${present[@]}" | tar -C "$MNT$APP" -xf -
 find "$MNT$APP" -name '*.sh' -exec sed -i 's/\r$//' {} +
