@@ -1,0 +1,70 @@
+# TAK Video Restreamer - Docker setup for Linux.
+# The easiest way to set this up is install.sh, which asks for everything and
+# writes the .env file used below. To run it by hand:
+#   cp .env.example .env   (then edit it)
+#   docker compose up -d --build
+services:
+  media:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tak-video-restreamer:latest
+    container_name: tak-video-restreamer
+    # Host networking: needed to receive multicast feeds on the machine's
+    # network adapters, and so pushes leave from the machine's own (VPN) address.
+    # Every port (web UI, 8554 RTSP, 8555 RTSPS, 8888 HLS, 8890 SRT, 1935 RTMP)
+    # is opened directly on the host. MediaMTX's control API stays on 127.0.0.1.
+    network_mode: host
+    env_file:
+      - .env
+    environment:
+      - SOCKETIO_ASYNC_MODE=threading
+      - MEDIAMTX_CONFIG_FILE=/opt/app/config/mediaMTX.yml
+      - VPN_MANAGER=1        # show the VPN page (the "vpn" service below does the connecting)
+    volumes:
+      - ./config:/opt/app/config          # mediaMTX.yml - feeds edited in Settings are saved here
+      - ./data:/opt/app/data              # settings, password, push outputs, upstream server
+      - ./data/streams:/opt/app/streams   # recordings
+      - ./data/logs:/opt/app/logs
+      - ./data/hls:/opt/app/hls
+      - ./data/certs:/opt/app/certs
+      - /etc/localtime:/etc/localtime:ro  # same time zone as the machine (unless TZ is set in .env)
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+  # VPN manager: connects the WireGuard / OpenVPN / ZeroTier / Cloudflare WARP
+  # configurations pasted on the web page's VPN page. It is a separate container
+  # because creating VPN network adapters on the host needs extra privileges
+  # that the web server itself should not have. Same image, different command.
+  vpn:
+    image: tak-video-restreamer:latest
+    container_name: tak-video-restreamer-vpn
+    command: ["python", "/opt/app/vpn_agent.py"]
+    network_mode: host
+    privileged: true          # create tun/WireGuard adapters and routes on the host
+    init: true
+    env_file:
+      - .env
+    environment:
+      - DATA_DIR=/opt/app/data
+    volumes:
+      - ./data:/opt/app/data
+      - ./data/vpn/warp:/var/lib/cloudflare-warp   # Cloudflare WARP enrollment survives restarts
+      - /lib/modules:/lib/modules:ro
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      - media
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"

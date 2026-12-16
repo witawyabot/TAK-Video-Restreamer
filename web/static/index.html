@@ -1,0 +1,373 @@
+<!--
+This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TAK Video Restreamer</title>
+    <!-- Shared UMT visual language (vendored; see umt-shared.README.md).
+         Must load before styles.css, which layers this app on top of it. -->
+    <link rel="stylesheet" href="/static/umt-shared.css">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- ═══ APP CHROME — REMOVE WHEN THIS BECOMES A UMT MODULE ═══
+             UMT sub-apps render in an iframe under the shell's ribbon, which
+             supplies the branding and the nav. This masthead is what makes the
+             app standalone; under the shell it would be dropped and <main>
+             promoted. Matching marker in styles.css. -->
+        <header>
+            <div class="header-content">
+                <div class="header-title">
+                    <a href="/" class="header-brand">
+                        <img src="/static/tak_video_restreamer_logo.png" alt="TAK Video Restreamer Logo" class="header-logo">
+                        <div>
+                            <h1>TAK Video Restreamer</h1>
+                        </div>
+                    </a>
+                </div>
+                <nav class="header-nav">
+                    <a href="/" class="nav-link active">Live Feeds</a>
+                    <a href="/videowall" class="nav-link">Video Wall</a>
+                    <a href="/cot" class="nav-link">CoT</a>
+                    <a href="/recordings" class="nav-link">Recordings</a>
+                    <a href="/settings" class="nav-link">Settings</a>
+                    <a href="#" class="nav-link" id="logout-link" style="color: var(--accent-danger);">Log out</a>
+                </nav>
+                <div class="header-actions">
+                    <div id="uas-mode-badge" class="uas-mode-badge" style="display: none;">
+                        UAS MODE
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <main class="main-layout">
+            <!-- At-a-glance status -->
+            <section class="status-strip" aria-label="Status">
+                <div class="status-tile">
+                    <span class="status-tile-value" id="active-streams">–</span>
+                    <span class="status-tile-label">Feeds live</span>
+                </div>
+                <div class="status-tile">
+                    <span class="status-tile-value" id="total-viewers">–</span>
+                    <span class="status-tile-label">People watching</span>
+                </div>
+                <div class="status-tile">
+                    <span class="status-tile-value" id="disk-free">–</span>
+                    <span class="status-tile-label">Free space for recordings <span id="disk-percent-note"></span></span>
+                </div>
+                <div class="status-tile">
+                    <span class="status-tile-value" id="uptime">--:--:--</span>
+                    <span class="status-tile-label">Running for</span>
+                </div>
+            </section>
+            <div id="connection-banner" class="connection-banner" role="status" hidden>Reconnecting to the server…</div>
+
+            <!-- Enhanced Features Section -->
+            <section class="card" id="enhanced-features" style="display: none;">
+                <h2>Enhanced Features Status</h2>
+                <div class="enhancement-grid">
+
+                    <div class="enhancement-item">
+                        <div class="enhancement-header">
+                            <h3>Core Streaming Protocols</h3>
+                            <span class="status-badge enabled">Active</span>
+                        </div>
+                        <p>Professional multi-protocol streaming via MediaMTX</p>
+                        <div class="enhancement-actions">
+                            <button class="btn btn-small btn-secondary" id="protocol-info-btn">View Protocols</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Stream Management Section -->
+            <section class="card">
+                <div class="card-header">
+                    <h2>Video Feeds</h2>
+                    <div class="card-actions">
+                        <a href="/settings#feeds" class="btn btn-primary">+ Add or change feeds</a>
+                        <button id="add-stream" class="btn btn-secondary" title="Add a camera or stream that sends RTSP">Add RTSP camera</button>
+                    </div>
+                </div>
+                <div id="streams-container">
+                    <div class="empty-state">
+                        <h3>Loading…</h3>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Push outputs: send a feed on to another server (outputs.js) -->
+            <section class="card" id="outputs-card">
+                <div class="card-header">
+                    <h2>Send feeds to other servers</h2>
+                    <div class="out-head-actions"><button type="button" class="btn btn-secondary" id="upstream-btn" onclick="window.takFirstRun &amp;&amp; window.takFirstRun.openUpstream()">Upstream server</button>
+                <button type="button" class="btn btn-primary" id="add-output">+ Send a feed</button></div>
+                </div>
+                <p class="outputs-intro">
+                    Push a feed straight to an upstream server, so nobody has to set it up to pull from here.
+                    Sending starts right away, keeps retrying if the connection drops, and resumes when the app restarts.
+                </p>
+                <div id="upstream-summary" class="upstream-summary" hidden></div>
+        <div id="outputs-list"></div>
+            </section>
+
+            <!-- Connection addresses (for other apps): tucked away -->
+            <details class="card quick-connect">
+                <summary><h2>Connection addresses for TAK, VLC and other players</h2></summary>
+                <div class="qc-intro">
+                    <label for="qc-feed">Show addresses for</label>
+                    <select id="qc-feed" class="form-control"></select>
+                    <span>Paste one of these into ATAK, WinTAK, iTAK, VLC or another player to watch that feed.</span>
+                </div>
+                <div class="connection-grid qc-grid">
+                    <div class="connection-item">
+                        <div class="connection-label">SRT<small>Best for ATAK / WinTAK · keeps map data (KLV)</small></div>
+                        <div class="connection-value" id="srt-server">srt://localhost:8890?streamid=read:feed-name</div>
+                        <button class="btn-copy" onclick="copyToClipboard('srt-server')">Copy</button>
+                    </div>
+                    <div class="connection-item">
+                        <div class="connection-label">RTSP<small>Works with every TAK app, including iTAK · keeps map data (KLV)</small></div>
+                        <div class="connection-value" id="rtsp-server">rtsp://localhost:8554/feed-name</div>
+                        <button class="btn-copy" onclick="copyToClipboard('rtsp-server')">Copy</button>
+                    </div>
+                    <!-- RTSPS Disabled
+                    <div class="connection-item">
+                        <div class="connection-label">RTSPS Server (Encrypted)</div>
+                        <div class="connection-value" id="rtsps-server">rtsps://localhost:8555/</div>
+                        <button class="btn-copy" onclick="copyToClipboard('rtsps-server')">Copy</button>
+                    </div>
+                    -->
+                    <div class="connection-item">
+                        <div class="connection-label">HLS<small>Web browsers and phones · video only, no KLV</small></div>
+                        <div class="connection-value" id="hls-server">http://localhost:8888/feed-name/index.m3u8</div>
+                        <button class="btn-copy" onclick="copyToClipboard('hls-server')">Copy</button>
+                    </div>
+                    <div class="connection-item">
+                        <div class="connection-label">RTMP<small>Older players and streaming software · video only, no KLV</small></div>
+                        <div class="connection-value" id="rtmp-server">rtmp://localhost:1935/feed-name</div>
+                        <button class="btn-copy" onclick="copyToClipboard('rtmp-server')">Copy</button>
+                    </div>
+                </div>
+                <p class="qc-note">
+                    To <b>send</b> video into the restreamer instead, use the same addresses with
+                    <code>publish:</code> in place of <code>read:</code> for SRT
+                    (e.g. <code id="srt-publish-example">srt://localhost:8890?streamid=publish:feed-name</code>), or the RTSP / RTMP address as-is.
+                </p>
+            </details>
+
+
+
+
+
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Stream Modal -->
+    <div id="add-stream-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>Add New Stream</h3>
+                <span class="close">&times;</span>
+            </div>
+            <div class="modal-body">
+                <form id="add-stream-form">
+                    <div class="form-group">
+                        <label for="stream-name">Stream Name:</label>
+                        <input type="text" id="stream-name" name="streamName" required>
+                        <small>Use "drone" in name for automatic KLV metadata processing</small>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label for="stream-mode">Stream Mode:</label>
+                        <select id="stream-mode" name="streamMode" onchange="togglePullOptions(this.value)">
+                            <option value="push">Push (Client sends to server)</option>
+                            <option value="pull">Pull (Server pulls from remote RTSP)</option>
+                        </select>
+                    </div>
+                    
+                    <div id="pull-options" style="display: none;">
+                        <div class="form-group">
+                            <label for="source-url">Source RTSP URL:</label>
+                            <input type="text" id="source-url" name="sourceUrl" placeholder="rtsp://192.168.1.100:554/stream">
+                            <small>Example: rtsp://192.168.1.100:554/stream or rtsp://camera.example.com/live</small>
+                        </div>
+                        
+                        <div class="form-group">
+                            <label>
+                                <input type="checkbox" id="use-auth" onchange="toggleAuthFields(this.checked)">
+                                Use Authentication
+                            </label>
+                        </div>
+                        
+                        <div id="auth-fields" style="display: none;">
+                            <div class="form-group">
+                                <label for="rtsp-username">Username:</label>
+                                <input type="text" id="rtsp-username" name="rtspUsername" autocomplete="off">
+                            </div>
+                            
+                            <div class="form-group">
+                                <label for="rtsp-password">Password:</label>
+                                <input type="password" id="rtsp-password" name="rtspPassword" autocomplete="off">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label>
+                            <input type="checkbox" id="enable-recording" name="recording">
+                            Start Recording Immediately
+                        </label>
+                    </div>
+                    
+                    <div class="form-actions">
+                        <button type="button" class="btn btn-secondary" id="cancel-add-stream">Cancel</button>
+                        <button type="submit" class="btn btn-primary">Create Stream</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        function togglePullOptions(mode) {
+            const pullOptions = document.getElementById('pull-options');
+            const sourceUrl = document.getElementById('source-url');
+            if (mode === 'pull') {
+                pullOptions.style.display = 'block';
+                sourceUrl.required = true;
+            } else {
+                pullOptions.style.display = 'none';
+                sourceUrl.required = false;
+            }
+        }
+        
+        function toggleAuthFields(useAuth) {
+            const authFields = document.getElementById('auth-fields');
+            authFields.style.display = useAuth ? 'block' : 'none';
+        }
+        
+        // Load disk space data
+        async function loadDiskSpace() {
+            try {
+                const response = await fetch('/api/settings');
+                if (response.ok) {
+                    const data = await response.json();
+                    if (data.disk) {
+                        document.getElementById('disk-free').textContent = data.disk.free_gb + ' GB';
+                        const note = document.getElementById('disk-percent-note');
+                        if (note) note.textContent = `(${Math.round(100 - data.disk.percent_used)}% free)`;
+                        const tile = document.getElementById('disk-free').closest('.status-tile');
+                        if (tile) tile.classList.toggle('warn', data.disk.percent_used >= 90);
+                    }
+                }
+            } catch (error) {
+                console.error('Error loading disk space:', error);
+            }
+        }
+        
+        // Load disk space on page load and refresh every 30 seconds
+        loadDiskSpace();
+        setInterval(loadDiskSpace, 30000);
+
+        // Logout
+        document.getElementById('logout-link').addEventListener('click', (e) => {
+            e.preventDefault();
+            fetch('/api/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/login'; });
+        });
+    </script>
+
+    <!-- Stream Details Modal -->
+    <div id="stream-details-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="stream-details-title">Stream Details</h3>
+                <span class="close">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="stream-details-content">
+                    <!-- Dynamic content -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Watch Modal -->
+    <div id="watch-modal" class="modal">
+        <div class="modal-content watch-modal-content with-map">
+            <div class="modal-header">
+                <h3 id="watch-modal-title">Watch</h3>
+                <div style="display:flex; align-items:center; gap:12px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="watch-map-toggle" title="Show or hide the live map">Hide map</button>
+                    <span class="close" id="watch-modal-close">&times;</span>
+                </div>
+            </div>
+            <div class="modal-body">
+                <div class="watch-layout" id="watch-layout">
+                    <div class="watch-stage">
+                        <video id="watch-video" muted playsinline controls></video>
+                        <div id="watch-overlay" class="watch-overlay">Connecting…</div>
+                    </div>
+                    <div class="watch-map" id="watch-map"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Viewers Modal -->
+    <div id="viewers-modal" class="modal">
+        <div class="modal-content" style="max-width:500px">
+            <div class="modal-header">
+                <h3 id="viewers-modal-title">Viewers</h3>
+                <span class="close">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="viewers-modal-content">Loading...</div>
+            </div>
+        </div>
+    </div>
+        <!-- ═══ APP CHROME — REMOVE WHEN THIS BECOMES A UMT MODULE ═══ -->
+
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="footer-logos">
+                <a href="http://afrl.af.mil/" target="_blank" rel="noopener">
+                    <img src="/static/AFRL Logo_WHITE_website_2in.png" alt="AFRL Logo" class="footer-logo-afrl">
+                </a>
+                <a href="https://www.bbn.com/" target="_blank" rel="noopener">
+                    <img src="/static/BBN_mark_white_2024.png" alt="BBN Logo" class="footer-logo-bbn">
+                </a>
+                <a href="https://sift.net/" target="_blank" rel="noopener">
+                    <img src="/static/SIFT-banner.png" alt="SIFT Logo" class="footer-logo-sift">
+                </a>
+            </div>
+            <div class="footer-license">
+                This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.<br><br>
+                Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.<br><br>
+
+                
+                This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+
+            </div>
+        </div>
+    </footer>
+
+    <script src="/static/socket.io.min.js"></script>
+    <script src="/static/klvmap.js?v=3"></script>
+    <script src="/static/client.js?v=20261215b"></script>
+    <script src="/static/outputs.js?v=5"></script>
+    <script src="/static/stop-app.js?v=4"></script>
+    <script src="/static/first-run.js?v=4"></script>
+</body>
+</html>

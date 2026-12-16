@@ -1,0 +1,42 @@
+# TAK Video Restreamer on any Docker host. No .env file or other preparation needed:
+#
+#   docker compose -f docker-compose.standalone.yml up -d --build
+#
+# Then open https://<this machine>:3000 and sign in as admin / changeme (you choose a new password).
+# On Linux, use install.sh or docker-compose.yml instead if you need the VPN page or multicast feeds.
+name: tak-video-restreamer-standalone
+
+services:
+  restreamer:
+    build:
+      context: .
+      dockerfile: Dockerfile.standalone
+    image: tak-video-restreamer:standalone
+    ports:
+      - "${WEB_PORT:-3000}:3000"      # web page (https)
+      - "8554:8554"                   # RTSP
+      - "8555:8555"                   # RTSPS
+      - "8888:8888"                   # HLS
+      - "8890:8890/udp"               # SRT
+      - "1935:1935"                   # RTMP
+      - "8087:8087"                   # CoT (TCP)
+      - "8087:8087/udp"               # CoT (UDP)
+      - "8000-8001:8000-8001/udp"     # RTSP senders and viewers that use UDP
+      # A feed sent as plain UDP (added in Settings with address 0.0.0.0) needs its port here too:
+      # - "5600:5600/udp"
+    environment:
+      TZ: "${TZ:-Etc/UTC}"
+    volumes:
+      - data:/opt/app/data            # settings, password, recordings, certificates, logs
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  data:

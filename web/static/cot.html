@@ -1,0 +1,181 @@
+<!--
+This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CoT - Video Restreamer</title>
+    <link rel="stylesheet" href="/static/umt-shared.css">
+    <link rel="stylesheet" href="/static/styles.css">
+    <style>
+        .cot-top { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: wrap; }
+        .cot-top h2 { margin: 0; }
+        .cot-note { color: var(--text-secondary); font-size: .9rem; margin: .4rem 0 0; line-height: 1.5; }
+        .cot-note.bad, .cot-err { color: var(--accent-danger); }
+        .cot-note.ok { color: var(--accent-success); }
+        .cot-err { font-size: .88rem; margin-top: .5rem; }
+        .cot-err:empty { display: none; }
+        .cot-tools { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+        .cot-tools input { min-width: 210px; }
+        .cot-page input[type=text], .cot-page input[type=number], .cot-page input[type=password] {
+            padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-color);
+            background: var(--bg-primary, #0b1220); color: var(--text-primary); font-size: .9rem; box-sizing: border-box; }
+        .cot-scroll { overflow: auto; max-height: 65vh; margin-top: .9rem; border: 1px solid var(--border-color); border-radius: 8px; }
+        .cot-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+        .cot-table th { position: sticky; top: 0; z-index: 1; text-align: left; padding: .55rem .7rem; white-space: nowrap;
+                        background: var(--bg-secondary, #111827); color: var(--text-secondary); font-weight: 600; }
+        .cot-table td { padding: .45rem .7rem; border-top: 1px solid var(--border-color); vertical-align: middle; }
+        .cot-table .mono { font-family: ui-monospace, Consolas, monospace; font-size: .78rem; white-space: nowrap; }
+        .cot-table .uid { max-width: 230px; overflow: hidden; text-overflow: ellipsis; }
+        .cot-table small { color: var(--text-secondary); display: block; font-family: ui-monospace, Consolas, monospace; font-size: .72rem; }
+        .cot-table .btn { padding: .25rem .75rem; font-size: .8rem; }
+        .cot-empty { padding: 2rem 1rem; text-align: center; color: var(--text-secondary); }
+        .cot-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: .75rem; max-width: 640px; margin: .9rem 0; }
+        .cot-page label.f { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; font-weight: 600; color: var(--text-secondary); }
+        .cot-page label.c { display: flex; align-items: center; gap: .5rem; font-size: .92rem; margin-top: .6rem; }
+        .cot-certs { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; margin: .9rem 0; }
+        .cot-cert { border: 1px solid var(--border-color); border-radius: 8px; padding: .9rem; min-width: 0; }
+        .cot-cert h3 { margin: 0 0 .3rem; font-size: 1rem; }
+        .cot-cert .f { margin-top: .6rem; }
+        .cot-cert input[type=file] { max-width: 100%; font-size: .82rem; }
+        .cot-cert .cot-tools { margin-top: .75rem; }
+        .cot-overlay { position: fixed; inset: 0; z-index: 9000; background: rgba(2, 6, 15, .75); display: flex;
+                       align-items: center; justify-content: center; padding: 16px; }
+        .cot-overlay[hidden], .cot-page [hidden] { display: none !important; }
+        .cot-box { width: 100%; max-width: 1280px; height: min(820px, 100%); display: flex; flex-direction: column; box-sizing: border-box;
+                   background: var(--bg-secondary, #111827); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px 20px; }
+        .cot-panes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; flex: 1; min-height: 0; margin-top: 12px; }
+        .cot-panes > div { min-height: 0; min-width: 0; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; position: relative; }
+        .cot-xml { margin: 0; height: 100%; overflow: auto; padding: 12px; box-sizing: border-box; background: rgba(0, 0, 0, .3);
+                   font-family: ui-monospace, Consolas, monospace; font-size: .8rem; line-height: 1.5; white-space: pre-wrap;
+                   overflow-wrap: anywhere; color: var(--text-primary); }
+        @media (max-width: 800px) {
+            .cot-panes { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+            .cot-fields { grid-template-columns: 1fr; }
+            .cot-table .opt { display: none; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container cot-page">
+        <header>
+            <div class="header-content">
+                <div class="header-title">
+                    <a href="/" class="header-brand">
+                        <img src="/static/tak_video_restreamer_logo.png" alt="TAK Video Restreamer Logo" class="header-logo">
+                        <div><h1>TAK Video Restreamer</h1></div>
+                    </a>
+                </div>
+                <nav class="header-nav">
+                    <a href="/" class="nav-link">Live Feeds</a>
+                    <a href="/videowall" class="nav-link">Video Wall</a>
+                    <a href="/cot" class="nav-link active">CoT</a>
+                    <a href="/recordings" class="nav-link">Recordings</a>
+                    <a href="/settings" class="nav-link">Settings</a>
+                    <a href="#" class="nav-link" id="logout-link" style="color: var(--accent-danger);">Log out</a>
+                </nav>
+            </div>
+        </header>
+
+        <main class="main-layout">
+            <section class="card">
+                <div class="cot-top">
+                    <h2>Incoming CoT</h2>
+                    <div class="cot-tools">
+                        <input type="text" id="cot-filter" placeholder="Filter by callsign, type, UID, sender" spellcheck="false" aria-label="Filter messages">
+                        <button type="button" class="btn btn-secondary" id="cot-pause">Pause</button>
+                        <button type="button" class="btn btn-secondary" id="cot-clear">Clear list</button>
+                    </div>
+                </div>
+                <p class="cot-note" id="cot-in"></p>
+                <div class="cot-scroll">
+                    <table class="cot-table">
+                        <thead><tr><th>Time</th><th>Callsign</th><th>Type</th><th class="opt">UID</th><th class="opt">Position (MGRS)</th><th class="opt">From</th><th></th></tr></thead>
+                        <tbody id="cot-rows"></tbody>
+                    </table>
+                    <div class="cot-empty" id="cot-empty">Waiting for CoT…</div>
+                </div>
+            </section>
+
+            <section class="card">
+                <h2 style="margin:0">Who may send CoT</h2>
+                <p class="cot-note">Without a limit, anyone who can reach this restreamer can send CoT, and it is forwarded with your other CoT.</p>
+                <label class="c"><input type="checkbox" id="cl-on"> Only accept CoT from these addresses</label>
+                <div id="cl-box" hidden>
+                    <label class="f" style="margin-top:.6rem">Addresses, one on each line
+                        <textarea id="cl-list" rows="4" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:ui-monospace,Consolas,monospace;resize:vertical"
+                                  placeholder="10.1.2.3&#10;10.1.2.0/24&#10;10.1.2.10-10.1.2.20"></textarea></label>
+                </div>
+                <div id="cl-refused" hidden>
+                    <p class="cot-note bad" style="margin-bottom:.3rem">Refused, not on the list:</p>
+                    <div id="cl-refused-list"></div>
+                </div>
+                <div class="cot-tools" style="margin-top:.9rem"><button type="button" class="btn btn-primary" id="cl-save">Save</button><span class="cot-note ok" id="cl-saved" style="margin:0"></span></div>
+                <div class="cot-err" id="cl-err"></div>
+            </section>
+
+            <section class="card">
+                <h2 style="margin:0">Forward to a TAK Server</h2>
+                <p class="cot-note" id="cot-up"></p>
+                <label class="c"><input type="checkbox" id="cs-on"> Forward received CoT</label>
+                <div class="cot-fields">
+                    <label class="f">TAK Server address<input type="text" id="cs-server" spellcheck="false"></label>
+                    <label class="f">Port<input type="number" id="cs-port" min="1" max="65535"></label>
+                </div>
+                <label class="c"><input type="checkbox" id="cs-tls"> Secure connection (TLS) with a client certificate</label>
+                <div id="cs-certs" hidden>
+                    <label class="c"><input type="checkbox" id="cs-name"> Check the server's name</label>
+                    <p class="cot-note">Safer, but only works when the TAK Server's certificate contains the address entered above. Many do not.</p>
+                    <p class="cot-note">TAK Server puts forwarded CoT into the groups given to this certificate's user.
+                        To change the group, change that user's groups on the TAK Server, or upload a certificate for a different user.</p>
+                    <div class="cot-certs">
+                        <div class="cot-cert" data-kind="ca">
+                            <h3>CA certificate</h3>
+                            <p class="cot-note" data-role="info"></p>
+                            <label class="f">Truststore / CA file (.p12 or .pem)<input type="file" data-role="file" accept=".p12,.pfx,.pem,.crt,.cer"></label>
+                            <label class="f">File password (if it has one)<input type="password" data-role="pass" autocomplete="new-password"></label>
+                            <div class="cot-tools"><button type="button" class="btn btn-secondary" data-role="up">Upload</button>
+                                <button type="button" class="btn btn-secondary" data-role="rm" style="color:var(--accent-danger)">Remove</button></div>
+                            <div class="cot-err" data-role="err"></div>
+                        </div>
+                        <div class="cot-cert" data-kind="client">
+                            <h3>Client certificate</h3>
+                            <p class="cot-note" data-role="info"></p>
+                            <label class="f">Client certificate (.p12 or .pem)<input type="file" data-role="file" accept=".p12,.pfx,.pem,.crt,.cer"></label>
+                            <label class="f">Private key file (only if separate)<input type="file" data-role="key" accept=".key,.pem"></label>
+                            <label class="f">File password (if it has one)<input type="password" data-role="pass" autocomplete="new-password"></label>
+                            <div class="cot-tools"><button type="button" class="btn btn-secondary" data-role="up">Upload</button>
+                                <button type="button" class="btn btn-secondary" data-role="rm" style="color:var(--accent-danger)">Remove</button></div>
+                            <div class="cot-err" data-role="err"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="cot-tools" style="margin-top:.9rem"><button type="button" class="btn btn-primary" id="cs-save">Save</button><span class="cot-note ok" id="cs-saved" style="margin:0"></span></div>
+                <div class="cot-err" id="cs-err"></div>
+            </section>
+        </main>
+
+        <div class="cot-overlay" id="cot-view" hidden>
+            <div class="cot-box" role="dialog" aria-modal="true" aria-labelledby="cv-title">
+                <div class="cot-top">
+                    <div><h2 id="cv-title"></h2><p class="cot-note" id="cv-sub"></p></div>
+                    <div class="cot-tools"><button type="button" class="btn btn-secondary" id="cv-copy">Copy XML</button>
+                        <button type="button" class="btn btn-primary" id="cv-close">Close</button></div>
+                </div>
+                <div class="cot-panes"><div><pre class="cot-xml" id="cv-xml" tabindex="0"></pre></div><div id="cv-map"></div></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/klvmap.js?v=3"></script>
+    <script src="/static/cot.js?v=2"></script>
+    <script src="/static/stop-app.js?v=4"></script>
+    <script src="/static/first-run.js?v=4"></script>
+</body>
+</html>

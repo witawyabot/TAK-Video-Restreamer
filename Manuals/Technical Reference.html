@@ -1,0 +1,1656 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Technical Reference - TAK Video Restreamer</title><style>body{font:16px/1.6 "Segoe UI",system-ui,sans-serif;max-width:900px;margin:0 auto;padding:24px;color:#1b2430;background:#fff}
+h1,h2,h3{line-height:1.25}h2{margin-top:2em;border-bottom:1px solid #d5dbe3;padding-bottom:.25em}code{background:#eef1f5;padding:.1em .35em;border-radius:4px;font:.9em Consolas,monospace;overflow-wrap:anywhere}
+pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{padding:0;overflow-wrap:normal}table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid #d5dbe3;padding:6px 10px;text-align:left;vertical-align:top}a{color:#1a5fb4}img{max-width:100%}</style></head><body>
+<h1 id="tak-video-restreamer--feature-map">TAK Video Restreamer — Feature Map</h1>
+<p>Complete inventory of every feature, API endpoint, service, and configuration option.
+Intended as a porting reference.</p>
+<hr />
+<h2 id="table-of-contents">Table of Contents</h2>
+<ol>
+<li><a href="#1-architecture-overview">Architecture Overview</a></li>
+<li><a href="#2-protocol-support">Protocol Support</a></li>
+<li><a href="#3-rest-api--streams">REST API — Streams</a></li>
+<li><a href="#4-rest-api--recording">REST API — Recording</a></li>
+<li><a href="#5-rest-api--recordings-files">REST API — Recordings (Files)</a></li>
+<li><a href="#6-rest-api--pull-streams">REST API — Pull Streams</a></li>
+<li><a href="#7-rest-api--abr--hls-transcoding">REST API — ABR / HLS Transcoding</a></li>
+<li><a href="#8-rest-api--hls-file-serving">REST API — HLS File Serving</a></li>
+<li><a href="#9-rest-api--test-patterns">REST API — Test Patterns</a></li>
+<li><a href="#10-rest-api--settings">REST API — Settings</a></li>
+<li><a href="#11-rest-api--tls--certificates">REST API — TLS / Certificates</a></li>
+<li><a href="#12-rest-api--authentication">REST API — Authentication</a></li>
+<li><a href="#13-rest-api--health--status">REST API — Health &amp; Status</a></li>
+<li><a href="#14-rest-api--transcode--klv-extraction">REST API — Transcode &amp; KLV Extraction</a></li>
+<li><a href="#15-websocket-events">WebSocket Events</a></li>
+<li><a href="#16-web-pages-ui">Web Pages (UI)</a></li>
+<li><a href="#17-services">Services</a></li>
+<li><a href="#18-persistence-files">Persistence Files</a></li>
+<li><a href="#19-configuration-environment-variables">Configuration (Environment Variables)</a></li>
+<li><a href="#20-runtime-server-settings">Runtime Server Settings</a></li>
+<li><a href="#21-utility-modules">Utility Modules</a></li>
+<li><a href="#22-external-process-management-ffmpeg">External Process Management (FFmpeg)</a></li>
+<li><a href="#23-security-model">Security Model</a></li>
+</ol>
+<hr />
+<h2 id="1-architecture-overview">1. Architecture Overview</h2>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Technology</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Web server</td>
+<td>Flask + Flask-SocketIO (eventlet)</td>
+<td>REST API, WebSocket, static file serving</td>
+</tr>
+<tr>
+<td>Media server</td>
+<td>MediaMTX</td>
+<td>RTSP/SRT/RTMP/WebRTC/HLS ingest &amp; relay</td>
+</tr>
+<tr>
+<td>Transcoding</td>
+<td>FFmpeg</td>
+<td>Recording, ABR HLS, pull streams, test patterns</td>
+</tr>
+<tr>
+<td>ABR HLS</td>
+<td>Flask serves segments from disk</td>
+<td>Multi-bitrate adaptive streaming</td>
+</tr>
+<tr>
+<td>Auth</td>
+<td>Flask-Login + session cookies + API keys</td>
+<td>Browser sessions and programmatic access</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Key relationships:</strong>
+- MediaMTX accepts all publisher connections and relays streams to readers.
+- Flask manages MediaMTX via its REST API (<code>/v3/...</code> on port 8889).
+- Recording, ABR, and pull streams are FFmpeg child processes spawned by Flask.
+- The browser UI polls <code>/api/streams</code> and connects via WebSocket for real-time updates.</p>
+<hr />
+<h2 id="2-protocol-support">2. Protocol Support</h2>
+<p>All protocols are handled by MediaMTX. Flask does not terminate these connections.</p>
+<table>
+<thead>
+<tr>
+<th>Protocol</th>
+<th>Port</th>
+<th>Direction</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RTSP (TCP)</td>
+<td>8554</td>
+<td>Push &amp; Pull</td>
+<td>Default transport</td>
+</tr>
+<tr>
+<td>RTSP (UDP)</td>
+<td>8554</td>
+<td>Push &amp; Pull</td>
+<td>Optional transport</td>
+</tr>
+<tr>
+<td>RTSPS (TLS)</td>
+<td>8555</td>
+<td>Push &amp; Pull</td>
+<td>Requires cert</td>
+</tr>
+<tr>
+<td>SRT</td>
+<td>8890</td>
+<td>Push &amp; Pull</td>
+<td><code>streamid=publish:&lt;name&gt;</code> / <code>read:&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td>RTMP</td>
+<td>1935</td>
+<td>Push</td>
+<td></td>
+</tr>
+<tr>
+<td>WebRTC</td>
+<td>8889</td>
+<td>Push &amp; Pull</td>
+<td>via HTTP</td>
+</tr>
+<tr>
+<td>HLS (native MediaMTX)</td>
+<td>8888</td>
+<td>Pull (read)</td>
+<td>Single bitrate, no ABR</td>
+</tr>
+<tr>
+<td>HLS (ABR, Flask)</td>
+<td>3000</td>
+<td>Pull (read)</td>
+<td>Multi-bitrate, served from <code>/hls/&lt;name&gt;/</code></td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="3-rest-api--streams">3. REST API — Streams</h2>
+<p>All endpoints require authentication unless noted.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams</code></td>
+<td>List all streams from MediaMTX. Returns array of stream objects. Each includes <code>name</code>, <code>ready</code>, <code>numReaders</code>, <code>bytesReceived</code>, <code>bytesSent</code>, <code>recording</code>, <code>protocol</code>, <code>sourceAddress</code>, <code>sourceUrl</code>. Hides "phantom" streams that were explicitly deleted.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams/paths</code></td>
+<td>Returns a plain array of stream name strings.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams/&lt;name&gt;</code></td>
+<td>Get details for one stream. Adds <code>pulling</code>, <code>recordingInfo</code>, <code>pullInfo</code> when applicable.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;</code></td>
+<td>Create a persistent MediaMTX path config so the stream name survives publisher disconnect. Body: <code>{"source": "publisher"}</code>.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/stop</code></td>
+<td>Kick all active connections (RTSP/SRT/RTMP) for a stream, stop recording and test publishers. Does NOT delete the path or pull config.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/streams/&lt;name&gt;</code></td>
+<td>Full delete: stop all components, kick connections, delete MediaMTX path config, remove pull persistence, add to hidden set so phantom path is suppressed.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Stream object fields:</strong></p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;drone1&quot;,
+  &quot;ready&quot;: true,
+  &quot;numReaders&quot;: 2,
+  &quot;bytesReceived&quot;: 12345678,
+  &quot;bytesSent&quot;: 9876543,
+  &quot;recording&quot;: false,
+  &quot;protocol&quot;: &quot;SRT&quot;,
+  &quot;sourceAddress&quot;: &quot;192.168.1.50&quot;,
+  &quot;sourceUrl&quot;: &quot;rtsp://192.168.1.50:8554/live&quot;,
+  &quot;lastDataTime&quot;: &quot;2025-12-09T21:34:33+00:00&quot;
+}
+</code></pre>
+<p><strong>Hidden streams:</strong> When a stream is deleted via <code>DELETE</code>, it is added to an in-memory <code>hidden_streams</code> set. The list endpoint suppresses it even if MediaMTX still shows a regex-matched phantom path. It is automatically un-hidden when the path becomes <code>ready</code> again.</p>
+<p><strong>Source protocol detection:</strong> Flask calls MediaMTX connection-list endpoints (<code>/v3/srtconns/list</code>, <code>/v3/rtspsessions/list</code>, etc.) to resolve the remote IP and protocol for each stream's <code>source</code> field.</p>
+<hr />
+<h2 id="4-rest-api--recording">4. REST API — Recording</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/record</code></td>
+<td>Start recording. Auto-detects codec via ffprobe on RTSP first, then SRT fallback. Re-encodes to H.264 CFR 29.97 fps with drop-frame timecode. Preserves KLV data streams if detected. Output: <code>.mov</code> in <code>STREAMS_DIR/&lt;name&gt;/</code>. Body: <code>{reencode: bool, copyMode: bool}</code>. <code>copyMode</code> forces stream-copy (no re-encode) for fastest recording.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/stop-record</code></td>
+<td>Stop recording gracefully (sends <code>q</code> to FFmpeg stdin, waits up to 10s, then terminates). Runs post-stop analysis and queues post-processing.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams/&lt;name&gt;/recording-status</code></td>
+<td>Status for one stream: <code>recording</code>, <code>startTime</code>, <code>duration</code>, <code>outputFile</code>, <code>codec</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/recording-status</code></td>
+<td>Status for all currently recording streams. Returns <code>{stream_name: {...}}</code> dict.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/post-processing/status</code></td>
+<td>Status of the post-processing queue: <code>isProcessing</code>, <code>queueLength</code>, queue items.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Recording FFmpeg command details:</strong>
+- Input: <code>rtsp://localhost:8554/&lt;name&gt;</code> (TCP) or <code>srt://localhost:8890?streamid=read:&lt;name&gt;</code>
+- Flags: <code>-err_detect ignore_err</code>, <code>-fflags +genpts+discardcorrupt</code>, <code>-flags low_delay</code>
+- Video: <code>libx264 ultrafast</code>, CRF 23, force 29.97 fps CFR, <code>vsync cfr</code>
+- Audio: <code>aac</code>, 128 kbps
+- Data: <code>-c:d copy</code> if KLV detected
+- Container: MOV with <code>-movflags +faststart+write_colr</code>
+- Metadata embedded: <code>title</code>, <code>date</code>, <code>creation_time</code> (UTC ISO 8601), <code>timecode</code>, <code>comment</code>, <code>artist</code>, <code>encoder</code></p>
+<p><strong>Auto-record:</strong> When <code>auto_record_enabled</code> is <code>true</code> in <code>app.state</code>, new streams that become ready are automatically started recording. Controlled via the settings API.</p>
+<hr />
+<h2 id="5-rest-api--recordings-files">5. REST API — Recordings (Files)</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/recordings</code></td>
+<td>List all <code>.mp4/.mov/.ts/.mxf/.mpg/.mpeg/.mkv</code> files under <code>STREAMS_DIR</code>. Returns <code>stream</code>, <code>filename</code>, <code>size</code>, <code>created</code>, <code>modified</code>, <code>hasThumbnail</code>, <code>url</code>, <code>thumbnailUrl</code>, <code>status</code> (<code>recording</code> or <code>finalized</code>). Sorted newest-first. Skips <code>_backup</code>, <code>_temp</code>, <code>test_tmcd</code> files.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;</code></td>
+<td>Download a recording file (as-attachment). Validates filename and path traversal.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;</code></td>
+<td>Delete recording + its <code>_thumb.jpg</code> if present.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/recordings/bulk-delete</code></td>
+<td>Delete multiple recordings. Body: <code>{"recordings": [{"stream": "...", "filename": "..."}]}</code>. Returns <code>deletedCount</code>, <code>totalRequested</code>, <code>errors</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;/thumbnail</code></td>
+<td>Serve thumbnail JPEG (no-cache headers).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;/generate-thumbnail</code></td>
+<td>Generate thumbnail from video via FFmpeg. Stores as <code>&lt;basename&gt;_thumb.jpg</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;/metadata</code></td>
+<td>Run ffprobe and return: <code>duration</code>, <code>size</code>, <code>codec</code>, <code>resolution</code>, <code>fps</code>, <code>bitrate</code>, <code>audio_codec</code>, <code>tags</code>, <code>keywords</code>. Keywords extracted from <code>comment</code> tag (delimiter <code>| Keywords:</code>).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/recordings/&lt;stream&gt;/&lt;filename&gt;/keywords</code></td>
+<td>Embed keywords into video file metadata (FFmpeg stream-copy, no re-encode). Preserves all other metadata. Uses temp-file-then-move pattern. Strips pipe <code>|</code> from keywords.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Security on file endpoints:</strong>
+- Stream name validated against <code>^[a-zA-Z0-9_-]+$</code>, max 64 chars.
+- Filename validated for path traversal (<code>..</code>, <code>/</code>, <code>\</code>) and allowed extensions.
+- Resolved path checked to be within <code>STREAMS_DIR</code>.</p>
+<hr />
+<h2 id="6-rest-api--pull-streams">6. REST API — Pull Streams</h2>
+<p>A pull stream re-publishes an external RTSP/SRT source into MediaMTX via FFmpeg.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/pull</code></td>
+<td>Start a pull stream. Body: <code>{"url": "rtsp://...", "username": "", "password": ""}</code>. Saves config to <code>pull_sources.json</code>. Starts FFmpeg and a monitor thread.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/stop-pull</code></td>
+<td>Stop pull stream gracefully, disable auto-retry, remove from <code>pull_sources.json</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams/&lt;name&gt;/pull-status</code></td>
+<td>Status for one pull stream: <code>active</code>, <code>sourceUrl</code>, <code>retryCount</code>, <code>autoRetry</code>, <code>uptime</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/pull-status</code></td>
+<td>Status for all pull streams.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/streams/&lt;name&gt;/standby</code></td>
+<td>Remove stream from standby tracking.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Pull stream FFmpeg command:</strong></p>
+<pre><code>ffmpeg -rtsp_transport tcp -buffer_size &lt;N&gt; -max_delay &lt;N&gt;
+       -analyzeduration 2000000 -probesize 2000000
+       -i &lt;source_url&gt;
+       -map 0 -err_detect ignore_err
+       -fflags +genpts+discardcorrupt+nobuffer
+       -flags low_delay -c copy
+       -f rtsp -rtsp_transport tcp
+       rtsp://localhost:8554/&lt;stream_name&gt;
+</code></pre>
+<p><strong>Auto-retry behavior (configurable via Settings UI):</strong>
+- <code>auto_reconnect</code> (default: true) — enable/disable automatic retry
+- <code>max_reconnect_attempts</code> (default: -1, infinite)
+- <code>reconnect_delay</code> (default: 5s) — base delay between retries
+- <code>exponential_backoff</code> (default: false) — doubles delay each attempt up to <code>max_backoff_delay</code>
+- On disconnect, finalizes any active recording, waits, restarts FFmpeg
+- Broadcasts <code>pull_stream_retrying</code>, <code>pull_stream_reconnected</code>, <code>pull_stream_failed</code>
+- Config survives container restart via <code>pull_sources.json</code> (auto-restored 10s after startup)</p>
+<hr />
+<h2 id="7-rest-api--abr--hls-transcoding">7. REST API — ABR / HLS Transcoding</h2>
+<p>ABR = Adaptive Bitrate. Multi-rendition FFmpeg → HLS segments on disk. Served by Flask at <code>/hls/</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/abr</code></td>
+<td>Enable ABR for a stream. Returns <code>{status: "started" | "already_running"}</code>. Persists to <code>abr_state.json</code>.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/streams/&lt;name&gt;/abr</code></td>
+<td>Disable ABR for a stream. Stops FFmpeg process (or orphans if unkillable). Cleans HLS output dir.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/streams/&lt;name&gt;/abr/status</code></td>
+<td><code>{running, stream_name, state, pid, renditions, uptime_seconds}</code></td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/abr</code></td>
+<td>List all active ABR processes.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>ABR rendition tiers:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Default resolution</th>
+<th>Default video bitrate</th>
+<th>Default audio</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>high</td>
+<td>1280×720</td>
+<td>2500 kbps</td>
+<td>128 kbps AAC</td>
+</tr>
+<tr>
+<td>medium (optional)</td>
+<td>960×540</td>
+<td>1200 kbps</td>
+<td>96 kbps AAC</td>
+</tr>
+<tr>
+<td>low</td>
+<td>640×360</td>
+<td>600 kbps</td>
+<td>64 kbps AAC</td>
+</tr>
+</tbody>
+</table>
+<p><strong>ABR FFmpeg command structure:</strong>
+- Input: <code>rtsp://127.0.0.1:8554/&lt;stream_name&gt;</code> (TCP)
+- One <code>-map 0:v -map 0:a?</code> per rendition with <code>libx264</code>, resolution scaling, CBR-max, profile/level
+- Output: HLS segments to <code>HLS_OUTPUT_DIR/&lt;stream_name&gt;/v&lt;variant&gt;/index.m3u8</code>
+- Master playlist: <code>HLS_OUTPUT_DIR/&lt;stream_name&gt;/master.m3u8</code>
+- HLS options: <code>hls_time=4</code>, <code>hls_list_size=10</code>, <code>hls_flags=delete_segments+independent_segments</code></p>
+<p><strong>Stall detection:</strong>
+- Background thread checks segment mtimes every 10s
+- If no update for 30s after a 15s startup grace: orphan FFmpeg, start new process
+- "Orphan" = no blocking wait; stale process may still be in D-state (kernel-level I/O wait)</p>
+<p><strong>State persistence:</strong>
+- <code>abr_state.json</code> stores which streams had ABR enabled
+- On startup, waits 15s then polls each stream until <code>ready=true</code> before restarting ABR
+- Settings stored in <code>abr_settings.json</code>; <code>abr_manager.apply_settings()</code> restarts running ABR transcodes</p>
+<hr />
+<h2 id="8-rest-api--hls-file-serving">8. REST API — HLS File Serving</h2>
+<p>Served at <code>PORT</code> (3000) by Flask, not by MediaMTX.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/hls/&lt;name&gt;/master.m3u8</code></td>
+<td>ABR master playlist. Returns 503 (with <code>Retry-After: 5</code>) if ABR is not running for that stream, or if the playlist file is stale beyond <code>HLS_SEGMENT_DURATION * (HLS_LIST_SIZE + 2)</code> seconds.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/hls/&lt;name&gt;/v&lt;variant&gt;/index.m3u8</code></td>
+<td>Variant-level playlist. Same 503 logic.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/hls/&lt;name&gt;/v&lt;variant&gt;/&lt;segment&gt;.ts</code></td>
+<td>HLS segment (binary). Served with <code>Cache-Control: public, max-age=60</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/hls/&lt;name&gt;/player</code></td>
+<td>Returns an hls.js HTML player page. Auto-detects ABR vs native HLS: uses ABR master playlist when ABR is running, falls back to MediaMTX native HLS via CORS proxy when not. Shows source mode label ("ABR mode" / "Native mode").</td>
+</tr>
+<tr>
+<td><code>GET/HEAD</code></td>
+<td><code>/api/hls/proxy/&lt;name&gt;/&lt;path:filename&gt;</code></td>
+<td>Proxy MediaMTX native HLS with CORS headers for cross-origin embedding. Optional <code>?videoonly=1</code> strips audio renditions from M3U8 playlists.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>CORS:</strong> All <code>/hls/</code> responses include <code>Access-Control-Allow-Origin</code>, <code>-Methods</code>, <code>-Headers</code>, <code>-Expose-Headers</code>, <code>-Max-Age</code>. Allows external sites to embed streams.</p>
+<p><strong>Player page features:</strong>
+- hls.js self-hosted (offline-capable)
+- Automatic source detection: ABR master playlist when ABR is active, MediaMTX native HLS (via CORS proxy) when ABR is not running
+- Source mode label ("ABR mode" / "Native mode")
+- Quality selector dropdown (populated from manifest parsed event; hidden when only one rendition or in native mode)
+- Current quality info display (resolution + bitrate)
+- Error recovery: network errors → <code>hls.startLoad()</code>; media errors → <code>hls.recoverMediaError()</code> up to 3×, then destroy + recreate after 3s; other fatal → destroy + recreate after 3s
+- <code>lang="en"</code> attribute prevents browser auto-translate prompts</p>
+<hr />
+<h2 id="9-rest-api--test-patterns">9. REST API — Test Patterns</h2>
+<p>Generates synthetic video+audio via FFmpeg lavfi and publishes to MediaMTX.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/test/srt</code></td>
+<td>Publish test pattern via SRT. Body: <code>{streamName, resolution, duration, pattern, framerate}</code>. Defaults: 1280×720, 60s, testsrc, 30fps.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/test/rtsp</code></td>
+<td>Publish via RTSP TCP. Same options.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/test/rtsps</code></td>
+<td>Publish via RTSPS (encrypted RTSP). Same options.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/test/rtsp-udp</code></td>
+<td>Publish via RTSP UDP. Same options.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/test/list</code></td>
+<td>List all active test patterns with elapsed time. Used by test page for restore-on-refresh.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/test/&lt;test_id&gt;/stop</code></td>
+<td>Stop a running test publisher.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/test/&lt;test_id&gt;/status</code></td>
+<td>Returns <code>running</code>, <code>status</code>, <code>protocol</code>, <code>streamName</code>, <code>resolution</code>, <code>duration</code>, <code>pattern</code>, <code>framerate</code>, <code>elapsed</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Parameters (all POST endpoints):</strong>
+- <code>streamName</code> (required): Target stream name
+- <code>resolution</code> (optional, default <code>"1280x720"</code>): e.g. <code>"1920x1080"</code>
+- <code>duration</code> (optional, default <code>60</code>): Seconds. <code>0</code> = continuous. Clamped to 5–3600.
+- <code>pattern</code> (optional, default <code>"testsrc"</code>): <code>testsrc</code>, <code>testsrc2</code>, <code>smptebars</code>, <code>smptehdbars</code>, <code>color</code>
+- <code>framerate</code> (optional, default <code>30</code>): <code>24</code>, <code>25</code>, <code>29.97</code>, <code>30</code>, <code>60</code></p>
+<p>All test publishers are tracked in <code>active_tests</code> dict and are stopped when the parent stream is stopped or deleted.</p>
+<hr />
+<h2 id="10-rest-api--settings">10. REST API — Settings</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/status</code></td>
+<td>Quick system status: <code>status</code>, <code>timestamp</code>, <code>activeStreams</code>, <code>activeRecordings</code>, <code>klvAvailable</code>, <code>activePullStreams</code>, <code>autoRecordEnabled</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings</code></td>
+<td>All runtime settings + <code>disk</code> usage info (total/used/free GB, percent, device, path) + <code>autoRecord</code>, <code>pullStreamBufferSize</code>, <code>pullStreamMaxDelay</code>.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings</code></td>
+<td>Update one or more runtime settings. Type-validated. Returns <code>updated</code> diff, <code>warnings</code> for non-fatal errors. Broadcasts <code>settings_updated</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/auto-record-status</code></td>
+<td><code>{enabled: bool}</code></td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/auto-record-toggle</code></td>
+<td>Body: <code>{enabled: bool}</code>. Broadcasts <code>auto_record_changed</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/auto-record</code></td>
+<td>Same as above GET.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/auto-record</code></td>
+<td>Same as above POST.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/srt</code></td>
+<td>SRT URL parameter settings (port, latency, maxbw, pbkeylen, passphrase, transtype, etc.).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/srt</code></td>
+<td>Update SRT settings. Validates latency (20–8000), pbkeylen (0/16/24/32), passphrase (10–79 letters, numbers, <code>-_.~</code>). <code>encryption: true</code> makes MediaMTX require the passphrase for every SRT sender and viewer, now and at each start. Returns example URL.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/abr</code></td>
+<td>ABR rendition settings + dropdown option lists.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/abr</code></td>
+<td>Update ABR settings. Validates resolutions/bitrates against allowed lists. Calls <code>abr_manager.apply_settings()</code> to restart running processes.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/streams/&lt;name&gt;/buffer</code></td>
+<td>Enable/disable SRT buffering for a stream. Body: <code>{enable: bool}</code>. Requires optional <code>srt_buffer</code> module.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/settings/certificates/status</code></td>
+<td>TLS cert info: <code>installed</code>, <code>cert_exists</code>, <code>key_exists</code>, <code>subject</code>, <code>issuer</code>, <code>expires</code>. Uses <code>openssl x509</code>.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/certificates/upload</code></td>
+<td>Upload <code>.crt</code>/<code>.pem</code>/<code>.cer</code> + <code>.key</code>/<code>.pem</code>. Validates with <code>openssl x509 -noout</code>. Backs up existing certs with timestamp suffix.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/settings/certificates/generate</code></td>
+<td>Generate 4096-bit RSA self-signed cert via <code>openssl req -x509</code>, 10-year validity, CN=localhost.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="11-rest-api--tls--certificates">11. REST API — TLS / Certificates</h2>
+<p>Separate blueprint (<code>tls_api.py</code>) using <code>app.services.tls</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Auth</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/tls/settings</code></td>
+<td>✓</td>
+<td>TLS settings + cert status.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/tls/settings</code></td>
+<td>✓</td>
+<td>Update TLS settings (<code>rtsps_enabled</code>, <code>https_enabled</code>, etc.). Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/tls/self-signed</code></td>
+<td>✓</td>
+<td>Generate self-signed cert. Body: <code>{common_name}</code>. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/tls/letsencrypt</code></td>
+<td>✓</td>
+<td>Request Let's Encrypt cert. Body: <code>{domain, email}</code>. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/tls/renew</code></td>
+<td>✓</td>
+<td>Renew Let's Encrypt cert. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/tls/upload</code></td>
+<td>✓</td>
+<td>Upload cert + key files. Validates extensions. Stores as <code>server.crt</code> / <code>server.key</code>. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/tls/cert-status</code></td>
+<td>✓</td>
+<td>Current certificate details.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="12-rest-api--authentication">12. REST API — Authentication</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Auth</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/auth/login</code></td>
+<td>Public</td>
+<td>Session login. Body: <code>{username, password}</code>. Returns <code>{success, redirect, default_password}</code>. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/auth/logout</code></td>
+<td>✓</td>
+<td>End session. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/auth/logout-all</code></td>
+<td>✓</td>
+<td>End every sign-in on all devices. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/auth/status</code></td>
+<td>Public</td>
+<td><code>{authenticated, default_password, username}</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/auth/me</code></td>
+<td>✓</td>
+<td><code>{username, default_password}</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/auth/keys</code></td>
+<td>✓</td>
+<td>List API keys (hash, name, created — never raw key).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/auth/keys</code></td>
+<td>✓</td>
+<td>Generate API key. Body: <code>{name}</code>. Returns raw key <strong>once</strong>. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/auth/keys/&lt;hash&gt;</code></td>
+<td>✓</td>
+<td>Revoke API key. Audit-logged.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/audit</code></td>
+<td>✓</td>
+<td>Recent audit log entries. Query: <code>?lines=200</code>.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Auth mechanisms:</strong>
+- Browser: session cookie (Flask-Login, <code>remember=True</code>)
+- API clients: <code>X-API-Key</code> header (hashed and compared; raw key never stored)
+- Default credentials: <code>admin</code> / <code>changeme</code> — until they are changed, the API answers 403 <code>password_change_required</code> except for sign-in and choosing a password
+- All write endpoints protected by <code>@auth_required</code> decorator</p>
+<hr />
+<h2 id="13-rest-api--health--status">13. REST API — Health &amp; Status</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Auth</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/health</code></td>
+<td>Public</td>
+<td><code>{status, timestamp, systemStartTime, mediamtx, klvAvailable, srtBufferAvailable, activeRecordings, activePullStreams, pullStreamConfigs, autoRecordEnabled}</code>. <code>status</code> returns <code>"healthy"</code> or <code>"degraded"</code> (when MediaMTX is unreachable). <code>mediamtx</code> returns <code>"up"</code> or <code>"down"</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/status</code></td>
+<td>Public</td>
+<td>Simplified status for client compatibility.</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="14-rest-api--transcode--klv-extraction">14. REST API — Transcode &amp; KLV Extraction</h2>
+<p>File transcoding and KLV metadata extraction endpoints in <code>app.api.utils</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Path</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/transcode/options</code></td>
+<td>Available transcode formats: (1) MOV with corrected timecode, (2) MP4 + KLV backup, (3) MXF + KLV backup, (4) MPEG-TS with embedded KLV (recommended default).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/transcode</code></td>
+<td>Start a transcode job. Body: <code>{inputFile, option (1-4), streamName}</code>. Options 2–4 require the KLV module. Returns <code>transcode_id</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/transcode/&lt;id&gt;/status</code></td>
+<td>Status of a specific transcode job: <code>status</code>, <code>progress</code>, <code>elapsed</code>, <code>outputFile</code>, <code>pid</code>.</td>
+</tr>
+<tr>
+<td><code>GET</code></td>
+<td><code>/api/transcode/status</code></td>
+<td>Status of all transcode jobs.</td>
+</tr>
+<tr>
+<td><code>DELETE</code></td>
+<td><code>/api/transcode/&lt;id&gt;</code></td>
+<td>Cancel a running transcode job (SIGTERM to FFmpeg process).</td>
+</tr>
+<tr>
+<td><code>POST</code></td>
+<td><code>/api/klv/extract</code></td>
+<td>Extract KLV metadata from a recording. Body: <code>{videoFile, includeRaw}</code>. <code>videoFile</code> is relative to <code>STREAMS_DIR</code>. Requires KLV module.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Transcode output formats:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Format</th>
+<th>Container</th>
+<th>KLV handling</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>MOV with corrected timecode</td>
+<td>QuickTime MOV</td>
+<td>None</td>
+</tr>
+<tr>
+<td>2</td>
+<td>MP4 + KLV backup</td>
+<td>MP4</td>
+<td>Separate binary KLV file</td>
+</tr>
+<tr>
+<td>3</td>
+<td>MXF + KLV backup</td>
+<td>Broadcast MXF (MPEG-2)</td>
+<td>Separate binary KLV file</td>
+</tr>
+<tr>
+<td>4</td>
+<td>MPEG-TS with embedded KLV</td>
+<td>MPEG Transport Stream (H.264)</td>
+<td>STANAG 4609 embedded</td>
+</tr>
+</tbody>
+</table>
+<p><strong>WebSocket events:</strong> <code>transcode_complete</code> (on success or failure, with <code>success</code> flag), <code>transcode_cancelled</code>.</p>
+<hr />
+<h2 id="15-websocket-events">15. WebSocket Events</h2>
+<p>Server-sent events (Flask-SocketIO). Clients connect to the same port as the web UI (3000).</p>
+<table>
+<thead>
+<tr>
+<th>Event name</th>
+<th>Payload</th>
+<th>Trigger</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connected</code></td>
+<td><code>{timestamp}</code></td>
+<td>On client WebSocket connect</td>
+</tr>
+<tr>
+<td><code>stream_created</code></td>
+<td><code>{name}</code></td>
+<td>Stream path registered in MediaMTX</td>
+</tr>
+<tr>
+<td><code>stream_stopped</code></td>
+<td><code>{name, connections, components}</code></td>
+<td>Stream stop requested</td>
+</tr>
+<tr>
+<td><code>stream_deleted</code></td>
+<td><code>{name, components, connections}</code></td>
+<td>Stream deleted</td>
+</tr>
+<tr>
+<td><code>recording_started</code></td>
+<td><code>{name, file, timecode, hasKlv}</code></td>
+<td>FFmpeg recording process started</td>
+</tr>
+<tr>
+<td><code>recording_stopped</code></td>
+<td><code>{name, file, duration, analysis}</code></td>
+<td>FFmpeg process exited</td>
+</tr>
+<tr>
+<td><code>pull_stream_started</code></td>
+<td><code>{name, source}</code></td>
+<td>Pull FFmpeg process started</td>
+</tr>
+<tr>
+<td><code>pull_stream_stopped</code></td>
+<td><code>{name, code}</code></td>
+<td>Pull ended with no retry</td>
+</tr>
+<tr>
+<td><code>pull_stream_retrying</code></td>
+<td><code>{name, code, retry_count, retry_delay}</code></td>
+<td>Pull disconnected, queuing retry</td>
+</tr>
+<tr>
+<td><code>pull_stream_reconnected</code></td>
+<td><code>{name, source, retry_count}</code></td>
+<td>Pull retry succeeded</td>
+</tr>
+<tr>
+<td><code>pull_stream_failed</code></td>
+<td><code>{name, reason}</code></td>
+<td>Max retries exceeded</td>
+</tr>
+<tr>
+<td><code>auto_record_changed</code></td>
+<td><code>{enabled}</code></td>
+<td>Auto-record setting toggled</td>
+</tr>
+<tr>
+<td><code>settings_updated</code></td>
+<td><code>{settings}</code></td>
+<td>Runtime settings changed</td>
+</tr>
+<tr>
+<td><code>abr_settings_updated</code></td>
+<td><code>{settings}</code></td>
+<td>ABR rendition settings changed</td>
+</tr>
+<tr>
+<td><code>pull_stream</code></td>
+<td><code>{name, active, sourceUrl}</code></td>
+<td>Pull stream status update</td>
+</tr>
+<tr>
+<td><code>stream_stopped</code></td>
+<td><code>{name}</code></td>
+<td>Stream explicitly stopped</td>
+</tr>
+<tr>
+<td><code>codec_detecting</code></td>
+<td><code>{stream, file}</code></td>
+<td>Codec detection started for a recording</td>
+</tr>
+<tr>
+<td><code>stream_standby_update</code></td>
+<td>list of standby records</td>
+<td>Stream goes active or to standby</td>
+</tr>
+<tr>
+<td><code>transcode_complete</code></td>
+<td><code>{id, inputFile, option, success, outputFile?, duration?, error?}</code></td>
+<td>Transcode finished (success or failure indicated by <code>success</code> flag)</td>
+</tr>
+<tr>
+<td><code>transcode_cancelled</code></td>
+<td><code>{id}</code></td>
+<td>Transcode job cancelled</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="16-web-pages-ui">16. Web Pages (UI)</h2>
+<p>All pages require authentication (redirects to <code>/login</code>). All share the same nav header.</p>
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>File</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/login</code></td>
+<td><code>login.html</code></td>
+<td>Login form. Warns if default password is in use.</td>
+</tr>
+<tr>
+<td><code>/</code></td>
+<td><code>index.html</code></td>
+<td><strong>Dashboard.</strong> Lists active streams with cards. Per-stream: protocol/source info, bytes in/out, reader count, Start/Stop Pull, Record, ABR toggle, Delete, Stream Details modal. Displays system status (uptime, disk, active recordings, pull streams).</td>
+</tr>
+<tr>
+<td><code>/recordings</code></td>
+<td><code>recordings.html</code></td>
+<td>Browse all recording files. Filter by stream, sort by date/size/name. Thumbnail previews. Download, delete, bulk-delete. View/edit keywords. View metadata.</td>
+</tr>
+<tr>
+<td><code>/settings</code></td>
+<td><code>settings.html</code></td>
+<td>Runtime settings editor (recording, reconnect, SRT, ABR renditions, standby). Auto-record toggle. ABR global settings. SRT URL parameter builder. TLS certificate management.</td>
+</tr>
+<tr>
+<td><code>/utils</code></td>
+<td><code>utils.html</code></td>
+<td>Utility tools. Two tabs: <strong>Transcode Video</strong> (select recording + transcode option, progress bar) and <strong>Extract KLV</strong> (extract STANAG 4609 metadata from recordings).</td>
+</tr>
+<tr>
+<td><code>/test</code></td>
+<td><code>test_video_input.html</code></td>
+<td>Test Video Input page. Launch test pattern publishers (SRT, RTSP TCP, RTSPS, RTSP UDP) against any stream name. Pattern selector (testsrc, testsrc2, smptebars, smptehdbars, color). Duration 0 = continuous mode (max 3600s). Live elapsed timer. Restore-on-refresh via <code>GET /api/test/list</code>.</td>
+</tr>
+<tr>
+<td><code>/videowall</code></td>
+<td><code>videowall.html</code></td>
+<td>Video Wall. 2×2 or 3×3 grid of hls.js players. Per-cell stream selector. Layout and cell assignments persisted in <code>localStorage</code>. One-at-a-time audio unmute.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Stream Details modal</strong> (on Dashboard):
+- <strong>From:</strong> pull stream source URL (copyable) or push protocol + source IP
+- <strong>To:</strong> protocol-matched ingest URL for this stream
+- <strong>Watch:</strong> RTSP read, SRT read, HLS (port 8888), HLS ABR (port 3000), HLS Player (link)
+- All URLs have Copy buttons</p>
+<hr />
+<h2 id="17-services">17. Services</h2>
+<h3 id="appservicesmediamtxmediamtxclient"><code>app.services.mediamtx.MediaMTXClient</code></h3>
+<p>Thin wrapper around MediaMTX REST API (v3).</p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>MediaMTX call</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>list_paths()</code></td>
+<td><code>GET /v3/paths/list/</code></td>
+<td>All active stream paths</td>
+</tr>
+<tr>
+<td><code>get_path(name)</code></td>
+<td><code>GET /v3/paths/get/&lt;name&gt;</code></td>
+<td>Single path details</td>
+</tr>
+<tr>
+<td><code>add_path(name, config)</code></td>
+<td><code>POST /v3/config/paths/add/&lt;name&gt;</code> then fallback <code>PATCH /v3/config/paths/patch/&lt;name&gt;</code></td>
+<td>Upsert persistent path config</td>
+</tr>
+<tr>
+<td><code>delete_path(name)</code></td>
+<td><code>DELETE /v3/config/paths/delete/&lt;name&gt;</code></td>
+<td>Remove path config</td>
+</tr>
+<tr>
+<td><code>list_connections()</code></td>
+<td><code>GET /v3/srtconns/list</code>, <code>rtspsessions/list</code>, <code>rtmpconns/list</code></td>
+<td>All active connections across protocols</td>
+</tr>
+<tr>
+<td><code>kick_connection(type, id)</code></td>
+<td><code>POST /v3/&lt;type&gt;/kick/&lt;id&gt;</code></td>
+<td>Force-disconnect a client</td>
+</tr>
+</tbody>
+</table>
+<h3 id="appservicesabrabrmanager"><code>app.services.abr.ABRManager</code></h3>
+<p>Singleton. Manages one FFmpeg process per stream for ABR HLS.</p>
+<ul>
+<li><code>start(stream_name)</code> — build FFmpeg args, spawn process, start monitor+stall-check threads, persist state</li>
+<li><code>stop(stream_name)</code> — terminate process (no blocking wait), clean HLS dir, remove from state file</li>
+<li><code>status(stream_name)</code> — running state, PID, uptime, rendition list</li>
+<li><code>list_active()</code> — all running streams</li>
+<li><code>restore_state()</code> — on startup, re-enables ABR for saved streams after 15s</li>
+<li><code>apply_settings(settings)</code> — reload renditions, restart all running ABR processes</li>
+<li><code>_wait_for_source_and_start(name)</code> — polls MediaMTX path readiness (up to 10 × 5s)</li>
+</ul>
+<h3 id="appservicesstandbystandbymanager"><code>app.services.standby.StandbyManager</code></h3>
+<p>Tracks which streams have been seen and marks them standby when publisher disconnects.</p>
+<ul>
+<li><code>stream_seen(name, source_info)</code> — mark active, update <code>last_seen</code></li>
+<li><code>stream_gone(name)</code> — mark standby, record <code>disconnect_time</code></li>
+<li><code>remove_stream(name)</code> — manual removal (user-initiated)</li>
+<li>Background thread: expires streams that exceed <code>standby_timeout_minutes</code> (if not 0/infinite)</li>
+<li>Persisted to <code>data/standby_streams.json</code></li>
+</ul>
+<h3 id="appservicescleanup-auto-cleanup-service"><code>app.services.cleanup</code> (Auto-Cleanup Service)</h3>
+<p>Background daemon that manages disk space and recording age. Started on app initialization.</p>
+<ul>
+<li><code>start_cleanup_service()</code> — spawns daemon thread running <code>cleanup_loop()</code></li>
+<li><code>cleanup_loop()</code> — runs every 5 minutes (<code>CLEANUP_INTERVAL = 300</code>), reads settings from <code>server_settings</code></li>
+<li><code>_cleanup_old_files(max_age_days)</code> — deletes recording files older than <code>cleanup_days</code></li>
+<li><code>_cleanup_for_space(min_free_gb)</code> — deletes oldest recordings until <code>min_free_space_gb</code> is available</li>
+<li>Controlled by: <code>auto_cleanup_enabled</code>, <code>cleanup_days</code>, <code>min_free_space_gb</code> runtime settings</li>
+</ul>
+<h3 id="appservicestlstlsservice"><code>app.services.tls.TLSService</code></h3>
+<ul>
+<li><code>get_tls_settings()</code> / <code>update_tls_settings(data)</code> — read/write <code>data/tls_settings.json</code></li>
+<li><code>get_cert_status()</code> — check cert file existence and parse subject/issuer/expiry via openssl</li>
+<li><code>generate_self_signed(common_name)</code> — <code>openssl req -x509 -newkey rsa:4096</code></li>
+<li><code>request_letsencrypt(domain, email)</code> — invoke certbot</li>
+<li><code>renew_letsencrypt()</code> — <code>certbot renew</code></li>
+</ul>
+<hr />
+<h2 id="18-persistence-files">18. Persistence Files</h2>
+<p>All in <code>DATA_DIR</code> (default <code>/opt/app/data</code>, local: <code>data/</code>).</p>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Format</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pull_sources.json</code></td>
+<td><code>{stream_name: {source_url, username, password}}</code></td>
+<td>Pull stream configs. Loaded on startup, auto-restored 10s after launch.</td>
+</tr>
+<tr>
+<td><code>abr_state.json</code></td>
+<td><code>{streams: ["name1", "name2"]}</code></td>
+<td>Which streams had ABR enabled. Restored 15s after startup.</td>
+</tr>
+<tr>
+<td><code>abr_settings.json</code></td>
+<td><code>{medium_enabled, high: {...}, medium: {...}, low: {...}}</code></td>
+<td>ABR rendition settings (resolution, bitrate, audio bitrate per tier).</td>
+</tr>
+<tr>
+<td><code>srt_settings.json</code></td>
+<td><code>{port, latency, maxbw, pbkeylen, passphrase, transtype, ...}</code></td>
+<td>SRT URL parameter presets.</td>
+</tr>
+<tr>
+<td><code>standby_streams.json</code></td>
+<td><code>{stream_name: {name, first_seen, last_seen, status, disconnect_time, source_info}}</code></td>
+<td>Standby state.</td>
+</tr>
+<tr>
+<td><code>tls_settings.json</code></td>
+<td><code>{rtsps_enabled, https_enabled, cert_type, ...}</code></td>
+<td>TLS mode settings.</td>
+</tr>
+<tr>
+<td><code>session_marker</code></td>
+<td>Text</td>
+<td>Random value in every sign-in cookie; changing it ends all sign-ins.</td>
+</tr>
+<tr>
+<td><code>cot.json</code></td>
+<td><code>{enabled, server, port, tls, check_name, limit, allow}</code></td>
+<td>CoT forwarding and who may send CoT.</td>
+</tr>
+<tr>
+<td><code>audit.log</code></td>
+<td>Text</td>
+<td>Timestamped audit log (login, logout, key create/revoke, cert changes, TLS updates).</td>
+</tr>
+<tr>
+<td><code>api_keys.json</code></td>
+<td>JSON</td>
+<td>API keys stored as SHA-256 hashes with name and creation timestamp.</td>
+</tr>
+<tr>
+<td><code>certs/server.crt</code></td>
+<td>PEM</td>
+<td>Active TLS certificate.</td>
+</tr>
+<tr>
+<td><code>certs/server.key</code></td>
+<td>PEM</td>
+<td>Active TLS private key (chmod 600).</td>
+</tr>
+<tr>
+<td><code>logs/app.log</code></td>
+<td>Text (rotating)</td>
+<td>App log. Max 10 MB, 5 backups.</td>
+</tr>
+<tr>
+<td><code>logs/ffmpeg/*.log</code></td>
+<td>Text</td>
+<td>Per-stream FFmpeg stderr logs for ABR processes.</td>
+</tr>
+<tr>
+<td><code>streams/&lt;name&gt;/recording-*.mov</code></td>
+<td>Video</td>
+<td>Recording outputs.</td>
+</tr>
+<tr>
+<td><code>streams/&lt;name&gt;/*_thumb.jpg</code></td>
+<td>JPEG</td>
+<td>Auto-generated recording thumbnails.</td>
+</tr>
+<tr>
+<td><code>hls/&lt;name&gt;/master.m3u8</code></td>
+<td>M3U8</td>
+<td>ABR master playlist.</td>
+</tr>
+<tr>
+<td><code>hls/&lt;name&gt;/v&lt;variant&gt;/index.m3u8</code></td>
+<td>M3U8</td>
+<td>Variant playlist.</td>
+</tr>
+<tr>
+<td><code>hls/&lt;name&gt;/v&lt;variant&gt;/*.ts</code></td>
+<td>MPEG-TS</td>
+<td>HLS segments (auto-deleted by FFmpeg, <code>hls_list_size=10</code>).</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="19-configuration-environment-variables">19. Configuration (Environment Variables)</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PORT</code></td>
+<td><code>3000</code></td>
+<td>Flask HTTP port</td>
+</tr>
+<tr>
+<td><code>MEDIAMTX_API_URL</code></td>
+<td><code>http://127.0.0.1:8889</code></td>
+<td>MediaMTX management API</td>
+</tr>
+<tr>
+<td><code>MEDIAMTX_RTSP_URL</code></td>
+<td><code>rtsp://127.0.0.1:8554</code></td>
+<td>RTSP endpoint for FFmpeg ABR input</td>
+</tr>
+<tr>
+<td><code>MEDIAMTX_HLS_URL</code></td>
+<td><code>http://127.0.0.1:8888</code></td>
+<td>MediaMTX native HLS base URL</td>
+</tr>
+<tr>
+<td><code>SECRET_KEY</code></td>
+<td>Random (generated)</td>
+<td>Flask session secret. Must be set for persistent sessions.</td>
+</tr>
+<tr>
+<td><code>ADMIN_USERNAME</code></td>
+<td><code>admin</code></td>
+<td>Default admin username</td>
+</tr>
+<tr>
+<td><code>ADMIN_PASSWORD</code></td>
+<td><code>changeme</code></td>
+<td>Default admin password</td>
+</tr>
+<tr>
+<td><code>STREAMS_DIR</code></td>
+<td><code>/opt/app/streams</code></td>
+<td>Root directory for recordings</td>
+</tr>
+<tr>
+<td><code>DATA_DIR</code></td>
+<td><code>/opt/app/data</code></td>
+<td>Persistence files, settings, certs</td>
+</tr>
+<tr>
+<td><code>LOGS_DIR</code></td>
+<td><code>/opt/app/logs</code></td>
+<td>App and FFmpeg log files</td>
+</tr>
+<tr>
+<td><code>HLS_OUTPUT_DIR</code></td>
+<td><code>/opt/app/hls</code></td>
+<td>ABR HLS segments output</td>
+</tr>
+<tr>
+<td><code>ACTIVE_CERTS_DIR</code></td>
+<td><code>/opt/app/certs</code></td>
+<td>Active TLS cert directory</td>
+</tr>
+<tr>
+<td><code>EXTERNAL_CERTS_DIR</code></td>
+<td><code>/opt/app/external-certs</code></td>
+<td>Mounted external certs</td>
+</tr>
+<tr>
+<td><code>FFMPEG_LOG_DIR</code></td>
+<td><code>$LOGS_DIR/ffmpeg</code></td>
+<td>Per-stream ABR FFmpeg logs</td>
+</tr>
+<tr>
+<td><code>ENABLE_GPU_ENCODING</code></td>
+<td><code>0</code></td>
+<td>GPU-accelerated encoding (<code>1</code> to enable)</td>
+</tr>
+<tr>
+<td><code>PULL_STREAM_BUFFER_SIZE</code></td>
+<td><code>10485760</code> (10 MB)</td>
+<td>FFmpeg <code>-buffer_size</code> for pull streams</td>
+</tr>
+<tr>
+<td><code>PULL_STREAM_MAX_DELAY</code></td>
+<td><code>1000000</code> (1s µs)</td>
+<td>FFmpeg <code>-max_delay</code> for pull streams</td>
+</tr>
+<tr>
+<td><code>HLS_SEGMENT_DURATION</code></td>
+<td><code>4</code></td>
+<td>HLS segment length in seconds</td>
+</tr>
+<tr>
+<td><code>HLS_LIST_SIZE</code></td>
+<td><code>10</code></td>
+<td>Number of segments in HLS playlist</td>
+</tr>
+<tr>
+<td><code>CORS_ORIGINS</code></td>
+<td>empty (none)</td>
+<td>Other web sites that may use the API, live updates and frames</td>
+</tr>
+<tr>
+<td><code>HLS_CONVERT_MAX</code></td>
+<td><code>4</code></td>
+<td>How many <code>_hls</code> conversions may run at once</td>
+</tr>
+<tr>
+<td><code>HLS_LOW_LATENCY_MODE</code></td>
+<td><code>false</code></td>
+<td>Low-latency HLS (shorter segments, faster start)</td>
+</tr>
+<tr>
+<td><code>AUTO_GENERATE_CERTS</code></td>
+<td><code>false</code></td>
+<td>Auto-generate self-signed TLS certs on startup</td>
+</tr>
+<tr>
+<td><code>LOG_LEVEL</code></td>
+<td><code>INFO</code></td>
+<td>Python logging level</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="20-runtime-server-settings">20. Runtime Server Settings</h2>
+<p>Updated at runtime via <code>POST /api/settings</code>. Not persisted across restarts (in-memory only except where noted).</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Type</th>
+<th>Range</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>segmented_recording</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Enable segmented recording via FFmpeg segment muxer. Splits recordings into fixed-duration chunks set by <code>segment_duration</code>.</td>
+</tr>
+<tr>
+<td><code>segment_duration</code></td>
+<td>int</td>
+<td>10–86400</td>
+<td>Segment length if segmented recording is used</td>
+</tr>
+<tr>
+<td><code>max_file_size_gb</code></td>
+<td>int</td>
+<td>1–1000</td>
+<td>Max recording file size</td>
+</tr>
+<tr>
+<td><code>auto_cleanup_enabled</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Auto-delete old recordings</td>
+</tr>
+<tr>
+<td><code>cleanup_days</code></td>
+<td>int</td>
+<td>1–3650</td>
+<td>Age threshold for cleanup</td>
+</tr>
+<tr>
+<td><code>min_free_space_gb</code></td>
+<td>int</td>
+<td>1–1000</td>
+<td>Minimum free disk space before cleanup</td>
+</tr>
+<tr>
+<td><code>auto_reconnect</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Auto-reconnect on stream loss</td>
+</tr>
+<tr>
+<td><code>reconnect_delay</code></td>
+<td>int</td>
+<td>1–300</td>
+<td>Seconds between reconnect attempts</td>
+</tr>
+<tr>
+<td><code>max_reconnect_attempts</code></td>
+<td>int</td>
+<td>-1–10000</td>
+<td>-1 = infinite</td>
+</tr>
+<tr>
+<td><code>exponential_backoff</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Exponential backoff on reconnect</td>
+</tr>
+<tr>
+<td><code>max_backoff_delay</code></td>
+<td>int</td>
+<td>1–3600</td>
+<td>Max backoff delay in seconds</td>
+</tr>
+<tr>
+<td><code>health_check_enabled</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Periodic health checks</td>
+</tr>
+<tr>
+<td><code>stall_detection_enabled</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Detect stalled streams</td>
+</tr>
+<tr>
+<td><code>stall_threshold_seconds</code></td>
+<td>int</td>
+<td>5–600</td>
+<td>Stall detection threshold</td>
+</tr>
+<tr>
+<td><code>srt_buffer_enabled</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Enable SRT buffer module</td>
+</tr>
+<tr>
+<td><code>srt_auto_reconnect</code></td>
+<td>bool</td>
+<td>—</td>
+<td>SRT auto-reconnect</td>
+</tr>
+<tr>
+<td><code>srt_reconnect_delay</code></td>
+<td>int</td>
+<td>1–300</td>
+<td>SRT reconnect delay</td>
+</tr>
+<tr>
+<td><code>srt_max_buffer_seconds</code></td>
+<td>int</td>
+<td>1–300</td>
+<td>SRT buffer window</td>
+</tr>
+<tr>
+<td><code>rtsp_transport</code></td>
+<td>str</td>
+<td>—</td>
+<td><code>tcp</code> or <code>udp</code></td>
+</tr>
+<tr>
+<td><code>connection_timeout</code></td>
+<td>int</td>
+<td>100000–60000000</td>
+<td>FFmpeg connection timeout (µs)</td>
+</tr>
+<tr>
+<td><code>enable_ffmpeg_reconnect</code></td>
+<td>bool</td>
+<td>—</td>
+<td>FFmpeg <code>-reconnect</code> flags</td>
+</tr>
+<tr>
+<td><code>standby_enabled</code></td>
+<td>bool</td>
+<td>—</td>
+<td>Enable standby tracking</td>
+</tr>
+<tr>
+<td><code>standby_timeout_minutes</code></td>
+<td>int</td>
+<td>0–14400</td>
+<td>0 = infinite standby</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="21-utility-modules">21. Utility Modules</h2>
+<h3 id="apputilscodec_detection"><code>app.utils.codec_detection</code></h3>
+<ul>
+<li><code>detect_stream_codec(url, timeout)</code> — runs <code>ffprobe -v error -show_streams -of json</code> on a URL. Returns <code>{codec, has_data, has_audio, protocol}</code> or <code>None</code>.</li>
+<li><code>analyze_recording(file_path)</code> — full ffprobe analysis of a file: duration, size, video/audio/data streams, all metadata tags.</li>
+</ul>
+<h3 id="apputilsthumbnail"><code>app.utils.thumbnail</code></h3>
+<ul>
+<li><code>generate_thumbnail(video_path, stream_name)</code> — extracts frame at 10% of duration via <code>ffmpeg -ss &lt;t&gt; -i &lt;in&gt; -frames:v 1 -q:v 2 &lt;out&gt;</code>. Returns thumbnail path or <code>None</code>.</li>
+</ul>
+<h3 id="sharedklv-optional"><code>shared.klv</code> (optional)</h3>
+<ul>
+<li>KLV (Key-Length-Value) metadata extraction from MPEG-TS streams.</li>
+<li>Used by Utils page to extract embedded sensor/telemetry data from recordings.</li>
+<li>Falls back gracefully if not installed.</li>
+</ul>
+<h3 id="sharedsrt_buffer-optional"><code>shared.srt_buffer</code> (optional)</h3>
+<ul>
+<li>SRT receive buffer with auto-reconnect.</li>
+<li><code>get_manager()</code> returns a manager that tracks buffered SRT streams.</li>
+<li>Falls back gracefully if not installed.</li>
+</ul>
+<hr />
+<h2 id="22-external-process-management-ffmpeg">22. External Process Management (FFmpeg)</h2>
+<p>Flask spawns FFmpeg child processes for five use cases:</p>
+<table>
+<thead>
+<tr>
+<th>Use case</th>
+<th>Spawner</th>
+<th>Lifecycle</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Recording</strong></td>
+<td><code>app.api.recordings</code></td>
+<td>Started by <code>/record</code>, stopped by <code>/stop-record</code> (graceful <code>q</code> → terminate → kill) or auto-cleaned when FFmpeg exits. Thumbnail generated on clean exit.</td>
+</tr>
+<tr>
+<td><strong>ABR transcoding</strong></td>
+<td><code>app.services.abr.ABRManager</code></td>
+<td>Per-stream daemon. Stall-detected and restarted automatically. State persisted.</td>
+</tr>
+<tr>
+<td><strong>Pull stream</strong></td>
+<td><code>app.api.streams</code></td>
+<td>Per-stream daemon. Auto-retried on failure (infinite by default). Config persisted.</td>
+</tr>
+<tr>
+<td><strong>Test publisher</strong></td>
+<td><code>app.api.test</code></td>
+<td>Temporary (duration-limited or manual stop). Stopped when parent stream is deleted.</td>
+</tr>
+<tr>
+<td><strong>Transcode</strong></td>
+<td><code>app.api.utils</code></td>
+<td>Background job via <code>utils/transcode_video.py</code>. Progress parsed from stdout. Cancellable via SIGTERM.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Graceful stop pattern (recording):</strong>
+1. Send <code>b'q'</code> to FFmpeg stdin → flushes MOV <code>moov</code> atom
+2. <code>process.wait(timeout=10)</code>
+3. <code>process.terminate()</code> + <code>wait(timeout=5)</code>
+4. <code>process.kill()</code> + <code>wait()</code> as last resort</p>
+<p><strong>Non-blocking stop pattern (ABR):</strong>
+- <code>process.terminate()</code> with no blocking wait
+- Orphan if process is in kernel D-state (uninterruptible sleep)
+- Clean up state + HLS dir immediately, start new process</p>
+<hr />
+<h2 id="23-security-model">23. Security Model</h2>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>Mechanism</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Authentication</td>
+<td>Flask-Login session cookie; API key via <code>X-API-Key</code> header (stored as SHA-256 hash)</td>
+</tr>
+<tr>
+<td>Default password detection</td>
+<td><code>_DEFAULT_CREDS</code> flag; UI displays prominent warning</td>
+</tr>
+<tr>
+<td>Audit log</td>
+<td>Writes timestamped entries for login, logout, key create/revoke, cert changes, TLS updates</td>
+</tr>
+<tr>
+<td>Input validation</td>
+<td>Stream names: <code>^[a-zA-Z0-9_-]+$</code> max 64. Filenames: no <code>..</code>/<code>/</code>/<code>\</code>, allowed extensions only.</td>
+</tr>
+<tr>
+<td>Path traversal prevention</td>
+<td>All file operations resolve path and assert it is within <code>STREAMS_DIR</code></td>
+</tr>
+<tr>
+<td>FFmpeg metadata injection</td>
+<td><code>sanitize_metadata()</code> strips <code>; ' " \ \</code> $` and truncates to 256 chars</td>
+</tr>
+<tr>
+<td>CORS</td>
+<td>Same site only; others via <code>CORS_ORIGINS</code>. Public video (<code>/hls/</code>, <code>/api/hls/proxy/</code>) is open</td>
+</tr>
+<tr>
+<td>Browser protection</td>
+<td>Content-Security-Policy, X-Frame-Options, nosniff; the <code>/hls/&lt;name&gt;/player</code> page stays embeddable</td>
+</tr>
+<tr>
+<td>Live updates</td>
+<td><code>/socket.io</code> needs a sign-in or API key</td>
+</tr>
+<tr>
+<td>Names and paths</td>
+<td>Feed and file names from requests are checked in one place (<code>app/utils/names.py</code>)</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>5 wrong passwords per minute per IP across login, Basic sign-in and password change; 20 login requests per minute per IP</td>
+</tr>
+<tr>
+<td>TLS</td>
+<td>RTSPS on port 8555; cert managed in <code>data/certs/</code>; key stored chmod 600</td>
+</tr>
+<tr>
+<td>Secret key</td>
+<td>Must be set via env var for persistent sessions; random fallback with warning</td>
+</tr>
+</tbody>
+</table>
+<h2 id="license">License</h2>
+<p>This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.</p>
+<p>This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/</p>
+</body></html>

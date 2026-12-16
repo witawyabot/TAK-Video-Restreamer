@@ -1,0 +1,2832 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Full Manual - TAK Video Restreamer</title><style>body{font:16px/1.6 "Segoe UI",system-ui,sans-serif;max-width:900px;margin:0 auto;padding:24px;color:#1b2430;background:#fff}
+h1,h2,h3{line-height:1.25}h2{margin-top:2em;border-bottom:1px solid #d5dbe3;padding-bottom:.25em}code{background:#eef1f5;padding:.1em .35em;border-radius:4px;font:.9em Consolas,monospace;overflow-wrap:anywhere}
+pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{padding:0;overflow-wrap:normal}table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid #d5dbe3;padding:6px 10px;text-align:left;vertical-align:top}a{color:#1a5fb4}img{max-width:100%}</style></head><body>
+<h1 id="tak-video-restreamer">TAK Video Restreamer</h1>
+<h2 id="table-of-contents">Table of Contents</h2>
+<ul>
+<li><a href="#overview">Overview</a></li>
+<li><a href="#security-notice">Security Notice</a></li>
+<li><a href="#features">Features</a></li>
+<li><a href="#quick-start">Quick Start</a></li>
+<li><a href="#architecture">Architecture</a></li>
+<li><a href="#access-points">Access Points</a></li>
+<li><a href="#connecting-clients">Connecting Clients</a></li>
+<li><a href="#viewing-streams">Viewing Streams</a></li>
+<li><a href="#authentication--security">Authentication &amp; Security</a></li>
+<li><a href="#abr-hls-streaming-adaptive-bitrate">ABR HLS Streaming</a></li>
+<li><a href="#hls-cors-proxy-external-embedding">HLS CORS Proxy</a></li>
+<li><a href="#stream-standby">Stream Standby</a></li>
+<li><a href="#docker-health-check">Docker Health Check</a></li>
+<li><a href="#gpu-encoding-optional">GPU Encoding</a></li>
+<li><a href="#stream-behavior">Stream Behavior</a></li>
+<li><a href="#api-documentation">API Documentation</a></li>
+<li><a href="#configuration">Configuration</a></li>
+<li><a href="#file-structure">File Structure</a></li>
+<li><a href="#testing">Testing</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#known-issues">Known Issues</a></li>
+</ul>
+<hr />
+<h2 id="overview">Overview</h2>
+<p>Flask + MediaMTX + FFmpeg server that ingests video from drones, cameras, and encoding tools over RTSP/RTSPS/SRT/RTMP and makes it available to ATAK, WinTAK, CloudTAK, browsers, and any HLS or RTSP client. Comes with a web UI for stream monitoring, recording, and KLV metadata extraction.</p>
+<ul>
+<li><strong>ABR HLS</strong> — Adaptive bitrate transcoding with configurable renditions</li>
+<li><strong>Authentication</strong> — Session login, API keys, rate limiting, audit logging</li>
+<li><strong>CORS Proxy</strong> — Embed HLS streams in external apps without cross-origin issues</li>
+<li><strong>RTSPS</strong> — Encrypted RTSP on port 8555 with in-app certificate management</li>
+<li><strong>Stream Standby</strong> — Holds stream state when a publisher disconnects</li>
+<li><strong>MPEG-TS demuxing</strong> — UAS/drone feeds carrying MPEG-TS over RTSP are automatically unwrapped into elementary tracks so CloudTAK and other external consumers can play them directly</li>
+</ul>
+<hr />
+<h2 id="security-notice">Security Notice</h2>
+<p>Out of the box the server has the well-known sign-in <code>admin</code> / <code>changeme</code>. Until a new password is chosen, only signing in and choosing one works; everything else answers "choose a new password first".</p>
+<p><strong>Video feeds are open.</strong> Anyone who can reach the video ports (8554, 8555, 8888, 8890, 1935) or <code>/hls/</code> on the web port can watch, send or replace feeds without signing in. Keep the restreamer on a VPN or trusted network, or behind a firewall.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Where to change</th>
+<th>Why it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ADMIN_PASSWORD</code></td>
+<td><code>changeme</code></td>
+<td><a href="../Program/docker-compose.yml">docker-compose.yml</a> / env var</td>
+<td>Full admin access to the Web UI and REST API.</td>
+</tr>
+<tr>
+<td><code>ADMIN_USERNAME</code></td>
+<td><code>admin</code></td>
+<td><a href="../Program/docker-compose.yml">docker-compose.yml</a> / env var</td>
+<td>Pair with a strong password.</td>
+</tr>
+<tr>
+<td><code>SECRET_KEY</code></td>
+<td>random</td>
+<td><code>.env</code> (Docker), <code>data/secret_key</code> (Windows)</td>
+<td>Signs sign-in cookies. Anyone with this value can forge sessions. The server refuses to start with the example value from <code>.env.example</code>. Generate with <code>python -c "import secrets; print(secrets.token_hex(32))"</code>.</td>
+</tr>
+<tr>
+<td>MediaMTX API (port 8889)</td>
+<td>bound to <code>127.0.0.1</code></td>
+<td>enforced by the start scripts</td>
+<td>The API has no sign-in of its own.</td>
+</tr>
+<tr>
+<td>TLS certificates</td>
+<td>self-signed (if auto-generated)</td>
+<td>Settings page or <code>data/certs/</code></td>
+<td>Use a real CA (e.g. Let's Encrypt) for production. ATAK requires trusted CA certs.</td>
+</tr>
+<tr>
+<td>SRT encryption</td>
+<td>off</td>
+<td>Settings &gt; SRT Settings</td>
+<td>When on, every SRT sender and viewer needs the passphrase.</td>
+</tr>
+<tr>
+<td>CoT senders</td>
+<td>everybody</td>
+<td>CoT page &gt; Who may send CoT</td>
+<td>Without a limit, anyone who can reach port 8087 can send CoT, and it is forwarded.</td>
+</tr>
+</tbody>
+</table>
+<p>Other hardening recommendations:
+- The Web UI is HTTPS-only. Install its certificate on the computers that use it, or upload one from your organization (Settings &gt; Show advanced settings &gt; HTTPS and Certificates).
+- Restrict published ports at the firewall to only those clients actually need.
+- If a computer that was signed in is lost, use <strong>Settings &gt; Show advanced settings &gt; Sign Out Everywhere</strong>, or change the password. Both end every sign-in.
+- Rotate the <code>SECRET_KEY</code> if you suspect it has been disclosed (this invalidates all sessions).
+- On Windows, the <code>data</code> folder can only be opened by the account that runs the restreamer, Administrators and the system. On Linux, the files with passwords and keys are readable by their owner only.
+- Use API keys (managed via the Settings page) rather than the admin password for programmatic access.</p>
+<p>To report a security vulnerability, please open a private security advisory on GitHub rather than a public issue.</p>
+<hr />
+<h2 id="features">Features</h2>
+<h3 id="klv-metadata-processing-misb-st-060119">KLV Metadata Processing (MISB ST 0601.19)</h3>
+<ul>
+<li>All 142 ST 0601.19 items are identified by name; items 1–93 are fully decoded with
+  their specified ranges, scale factors, and out-of-range indicators. Items 94–142 are
+  reported with their raw bytes and <code>decoded: false</code> where the conversion is not yet
+  implemented, rather than being given a guessed one</li>
+<li><strong>Checksum (item 1)</strong> written on every generated packet and verified on every parsed one</li>
+<li>BER-OID item keys and BER lengths handled separately, per ST 0601.19 §7.1</li>
+<li>Repeated items are preserved in packet order (ST 0601.19 Table 1 allows some to repeat)</li>
+<li>Read KLV from MOV/MP4/TS files or raw <code>.klv.bin</code> dumps (<code>utils/read_klv.py</code>)</li>
+<li>KLV data tracks carried end-to-end on ingest — see <a href="#klv-transport-constraints">KLV transport constraints</a></li>
+<li><strong>Automatic KLV timestamp repair</strong> for UAS feeds that stamp metadata with B-frame timestamps</li>
+<li><strong>Preflight validation</strong> of KLV integrity and TAK client compatibility, via CLI, REST API, and the web UI</li>
+<li>NaN/Infinity sanitization for valid JSON output</li>
+</ul>
+<h3 id="recording-with-re-encoding">Recording with Re-encoding</h3>
+<ul>
+<li>Auto-detects H.264/H.265 codecs</li>
+<li>Optional re-encoding to fix packet loss corruption</li>
+<li>UTC timecode with frame accuracy</li>
+<li>QuickTime-compatible output (avc1/hvc1 tags)</li>
+<li>Automatic tmcd track injection</li>
+<li>Thumbnail generation (async background processing)</li>
+</ul>
+<h3 id="stream-management">Stream Management</h3>
+<ul>
+<li>Pull from external RTSP/SRT sources</li>
+<li>Multi-protocol support (RTSP/RTSPS/SRT/HLS/RTMP)</li>
+<li>Real-time monitoring via WebSocket</li>
+<li>Auto-reconnection with configurable retry logic</li>
+<li>Per-stream recording controls</li>
+</ul>
+<h3 id="video-transcoding">Video Transcoding</h3>
+<ul>
+<li>Timecode correction to match button press time</li>
+<li>Output formats: MOV, MP4, MXF</li>
+<li>STANAG 4609 KLV written as a <code>.klv.bin</code> sidecar (MP4/MXF options)</li>
+<li>RESTful APIs for transcoding operations</li>
+<li><strong>GPU-accelerated encoding</strong> (optional, NVIDIA NVENC)</li>
+<li>Background processing with WebSocket status updates</li>
+</ul>
+<hr />
+<h2 id="quick-start">Quick Start</h2>
+<h3 id="with-docker-recommended">With Docker (Recommended)</h3>
+<pre><code class="language-bash"># Start the server
+docker-compose up -d
+
+# Access Web UI (login: admin / changeme)
+https://localhost:3000
+
+# Check logs
+docker logs tak-video-restreamer --follow
+
+# Stop the server
+docker-compose down
+
+# Rebuild after code changes
+docker-compose up -d --build
+</code></pre>
+<h3 id="without-docker--windows-run-localps1">Without Docker — Windows (run-local.ps1)</h3>
+<p>The easiest way to run locally on Windows. The script auto-downloads MediaMTX, patches the config for local paths, sets all required environment variables, starts MediaMTX in the background, and runs Flask in the foreground.</p>
+<p><strong>Prerequisites:</strong> Python 3.11+ with venv at <code>venv_media\</code>, FFmpeg in PATH</p>
+<pre><code class="language-powershell"># 1. Create venv and install dependencies (first time only)
+python -m venv venv_media
+.\venv_media\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# 2. Run everything
+.\run-local.ps1
+
+# Access Web UI at https://localhost:3000 (login: admin / changeme)
+# Press Ctrl+C to stop both MediaMTX and Flask
+</code></pre>
+<p>The script creates <code>mediamtx-local/</code> with the downloaded binary and a patched config. Data is stored in <code>data/</code>.</p>
+<h3 id="without-docker--linux--macos-run-localsh">Without Docker — Linux / macOS (run-local.sh)</h3>
+<p>The easiest way to run locally on Linux or macOS. Mirrors <code>run-local.ps1</code>: auto-creates a venv, installs requirements, downloads the MediaMTX Linux binary, patches the config for local paths, generates a self-signed cert, sets every required environment variable, starts MediaMTX in the background, and runs Flask in the foreground. Ctrl+C stops both.</p>
+<p><strong>Prerequisites:</strong> Python 3.11+, <code>ffmpeg</code> in <code>PATH</code>, <code>curl</code>, <code>openssl</code> (optional, for RTSPS).</p>
+<pre><code class="language-bash"># Make it executable (first time only)
+chmod +x run-local.sh
+
+# Run everything
+./run-local.sh
+
+# Access Web UI at https://localhost:3000 (login: admin / changeme)
+# Press Ctrl+C to stop both MediaMTX and Flask
+</code></pre>
+<p>The script honours <code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD</code>, and <code>SECRET_KEY</code> if you set them before launching — otherwise it falls back to the defaults (and auto-generates a random <code>SECRET_KEY</code>). It reuses <code>./.venv</code> or <code>./venv</code> if either already exists, otherwise creates <code>./.venv</code>. State lives in <code>./data/</code>, the patched config and binary live in <code>./mediamtx-local/</code>.</p>
+<pre><code class="language-bash"># Production-style local run
+ADMIN_PASSWORD='strong-password-here' \
+SECRET_KEY=&quot;$(python3 -c 'import secrets; print(secrets.token_hex(32))')&quot; \
+./run-local.sh
+</code></pre>
+<h3 id="without-docker--linux--macos-manual">Without Docker — Linux / macOS (Manual)</h3>
+<p>If you'd rather drive everything yourself instead of using <code>run-local.sh</code>:</p>
+<p><strong>Prerequisites:</strong> Python 3.11+, FFmpeg, MediaMTX binary</p>
+<pre><code class="language-bash"># 1. Create virtual environment
+python3.11 -m venv venv
+source venv/bin/activate
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Create data directories
+mkdir -p data/streams data/logs data/certs data/hls
+
+# 4. Set environment variables
+export PORT=3000
+export MEDIAMTX_API_URL=http://127.0.0.1:8889
+export MEDIAMTX_RTSP_URL=rtsp://127.0.0.1:8554
+export STREAMS_DIR=./data/streams
+export DATA_DIR=./data
+export LOGS_DIR=./data/logs
+export HLS_OUTPUT_DIR=./data/hls
+export FFMPEG_LOG_DIR=./data/logs/ffmpeg
+export ADMIN_USERNAME=admin
+export ADMIN_PASSWORD=changeme
+
+# 5. Start MediaMTX (in separate terminal)
+./mediamtx mediaMTX.yml
+
+# 6. Start Flask application
+python main.py
+
+# Access Web UI at https://localhost:3000
+</code></pre>
+<p>For environment variables and port configuration, see <a href="#configuration">Configuration</a> below.</p>
+<hr />
+<h2 id="architecture">Architecture</h2>
+<ul>
+<li><strong>Flask 3.0</strong> (Python 3.11) — REST API and WebSocket server (Gunicorn + eventlet, single worker)</li>
+<li><strong>MediaMTX v1.19.2</strong> — Multi-protocol streaming engine; <code>rtspDemuxMpegts: yes</code> is set under <code>pathDefaults</code> so MPEG-TS-over-RTSP publishes from UAS/drone tools are unwrapped into elementary tracks (H.264/H.265/AAC/KLV) before routing — external clients like CloudTAK get native tracks instead of an opaque MPEG-TS blob</li>
+<li><strong>FFmpeg</strong> — Video processing, recording, and transcoding</li>
+<li><strong>Flask-Login</strong> — Session-based authentication</li>
+<li><strong>Flask-Limiter</strong> — Rate limiting (sign-in)</li>
+<li><strong>certbot</strong> — Let's Encrypt certificate automation (in-container)</li>
+</ul>
+<h2 id="access-points">Access Points</h2>
+<ul>
+<li><strong>Web UI</strong>: https://localhost:3000 (login required)</li>
+<li><strong>RTSP (TCP)</strong>: rtsp://localhost:8554/{stream}</li>
+<li><strong>RTSP (UDP)</strong>: rtsp://localhost:8554/{stream} (specify UDP in client)</li>
+<li><strong>RTSPS (TLS)</strong>: rtsps://localhost:8555/{stream}</li>
+<li><strong>HLS (Browser)</strong>: http://localhost:8888/{stream}/index.m3u8</li>
+<li><strong>ABR HLS</strong>: https://localhost:3000/hls/{stream}/master.m3u8</li>
+<li><strong>ABR Player</strong>: https://localhost:3000/hls/{stream}/player</li>
+<li><strong>HLS CORS Proxy</strong>: https://localhost:3000/api/hls/proxy/{stream}/index.m3u8</li>
+<li><strong>SRT Publish</strong>: srt://localhost:8890?streamid=publish:{stream}</li>
+<li><strong>SRT Read</strong>: srt://localhost:8890?streamid=read:{stream}</li>
+<li><strong>MediaMTX API</strong>: http://localhost:8889 (localhost only)</li>
+</ul>
+<h3 id="protocol-details">Protocol Details</h3>
+<h4 id="rtsp-real-time-streaming-protocol">RTSP (Real-Time Streaming Protocol)</h4>
+<ul>
+<li><strong>Port</strong>: 8554</li>
+<li><strong>Transport</strong>: TCP (default) or UDP</li>
+<li><strong>Usage</strong>: <code>ffplay rtsp://localhost:8554/mystream</code></li>
+<li><strong>UDP Mode</strong>: <code>ffplay -rtsp_transport udp rtsp://localhost:8554/mystream</code></li>
+<li>Standard protocol for IP cameras and professional streaming</li>
+</ul>
+<h4 id="rtsps-rtsp-over-tls">RTSPS (RTSP over TLS)</h4>
+<ul>
+<li><strong>Port</strong>: 8555</li>
+<li><strong>Encryption Mode</strong>: <code>optional</code> (accepts both RTSP and RTSPS) — configurable to <code>strict</code> (RTSPS only)</li>
+<li><strong>Usage</strong>: <code>ffplay rtsps://localhost:8555/mystream</code></li>
+<li>Encrypted RTSP for secure transmission</li>
+<li>TLS certificates managed via Settings page, TLS API, or file system</li>
+<li>In-app generation of self-signed certificates and Let's Encrypt integration</li>
+<li><strong>ATAK Note</strong>: ATAK only trusts certificates from recognized Certificate Authorities — self-signed certs will not work with ATAK</li>
+<li><strong>Note</strong>: Self-signed certificates will show security warnings in clients — use trusted CA certificates for production</li>
+</ul>
+<h4 id="srt-secure-reliable-transport">SRT (Secure Reliable Transport)</h4>
+<ul>
+<li><strong>Port</strong>: 8890</li>
+<li><strong>Publish</strong>: <code>srt://localhost:8890?streamid=publish:mystream</code></li>
+<li><strong>Read</strong>: <code>srt://localhost:8890?streamid=read:mystream</code></li>
+<li>Low-latency protocol ideal for streaming over unreliable networks</li>
+<li>Built-in error correction and encryption</li>
+<li><strong>Stream Format</strong>: MediaMTX requires <code>streamid</code> parameter with format <code>action:pathname</code> where action is either <code>publish</code> or <code>read</code></li>
+<li><strong>Encryption</strong>: off by default. Switch it on in <strong>Settings &gt; SRT Settings</strong> and choose a passphrase of 10 to 79 letters, numbers or <code>- _ . ~</code>. Then:</li>
+<li>Every SRT sender and viewer needs the passphrase, including drones, players and an SRT push from an upstream server. Those without it are refused. RTSP, RTMP and HLS are not affected.</li>
+<li>All feeds reconnect once when you switch it on or off.</li>
+<li>Add <code>&amp;passphrase=...</code> to the address. The addresses on the Live Feeds page already have it:
+  <code>bash
+  srt://localhost:8890?streamid=publish:mystream&amp;passphrase=your-passphrase
+  srt://localhost:8890?streamid=read:mystream&amp;passphrase=your-passphrase</code></li>
+<li>Publishing (sending video): <code>streamid=publish:streamname</code></li>
+<li>Reading (viewing video): <code>streamid=read:streamname</code></li>
+<li><strong>Example</strong>:
+  ```bash
+  # Publish with FFmpeg
+  ffmpeg -re -i input.mp4 -c copy -f mpegts "srt://localhost:8890?streamid=publish:drone1"</li>
+</ul>
+<p># View with FFplay
+  ffplay "srt://localhost:8890?streamid=read:drone1"</p>
+<p># View with VLC
+  vlc "srt://localhost:8890?streamid=read:drone1"
+  ```</p>
+<h4 id="rtmp-real-time-messaging-protocol">RTMP (Real-Time Messaging Protocol)</h4>
+<ul>
+<li><strong>Port</strong>: 1935</li>
+<li><strong>Publish</strong>: <code>rtmp://SERVER-IP:1935/stream_name</code></li>
+<li><strong>Read</strong>: <code>rtmp://SERVER-IP:1935/stream_name</code></li>
+<li>Legacy protocol originally developed by Adobe, widely supported by encoders and streaming software</li>
+<li><strong>OBS Studio</strong>:
+  1. Settings → Stream → Service: Custom
+  2. Server: <code>rtmp://SERVER-IP:1935/</code>
+  3. Stream Key: <code>stream_name</code></li>
+<li><strong>FFmpeg Publish</strong>:
+  <code>bash
+  ffmpeg -re -i input.mp4 -c copy -f flv rtmp://SERVER-IP:1935/mystream</code></li>
+<li><strong>FFplay Read</strong>:
+  <code>bash
+  ffplay rtmp://SERVER-IP:1935/mystream</code></li>
+<li><strong>Note</strong>: RTMP is not included in the Quick Connect panel on the Web UI dashboard. Use the URLs above directly in your encoder or player.</li>
+</ul>
+<h4 id="hls-http-live-streaming">HLS (HTTP Live Streaming)</h4>
+<ul>
+<li><strong>Port</strong>: 8888</li>
+<li><strong>URL Format</strong>: <code>http://localhost:8888/{stream}/index.m3u8</code></li>
+<li><strong>Browser-Compatible</strong>: Use <code>{stream}_hls</code> for H.264 transcoding. It only starts for a feed that is live, stops 30 seconds after the last viewer leaves, and at most 4 run at once (<code>HLS_CONVERT_MAX</code>)</li>
+<li><strong>Usage</strong>: </li>
+<li>Open directly in web browsers (Safari, Edge, Chrome with extensions)</li>
+<li>Use HLS.js for advanced browser playback</li>
+<li>View in VLC: <code>vlc http://localhost:8888/mystream/index.m3u8</code></li>
+<li>Native browser playback without plugins</li>
+<li>Adaptive bitrate streaming support</li>
+<li><strong>Latency</strong>: ~3-10 seconds (segment-based buffering)</li>
+<li><strong>Best for</strong>: Web dashboards, embedding in web apps, remote viewing</li>
+<li><strong>H.265/HEVC Compatibility</strong>: Most browsers don't support H.265. For H.265 streams, use the <code>_hls</code> suffix which auto-transcodes to H.264:</li>
+<li>Original H.265 stream: <code>http://localhost:8888/mystream/index.m3u8</code> (VLC, FFplay only)</li>
+<li>Browser-compatible H.264: <code>http://localhost:8888/mystream_hls/index.m3u8</code> (Chrome, Firefox, Safari, Edge)</li>
+<li><strong>Configuration</strong>:
+  <code>yaml
+  hls: yes
+  hlsAddress: :8888
+  hlsVariant: fmp4             # Supports H.264, H.265, AV1
+  hlsSegmentCount: 3           # Number of segments to keep
+  hlsSegmentDuration: 1s       # Length of each segment
+  hlsAlwaysRemux: no           # Generate on-demand (saves resources)</code></li>
+<li><strong>Example URLs</strong>:</li>
+<li>Original codec: <code>http://YOUR-IP:8888/drone1/index.m3u8</code></li>
+<li>Browser H.264: <code>http://YOUR-IP:8888/drone1_hls/index.m3u8</code></li>
+<li>Direct browser: Use "Play HLS in Browser" button in web UI</li>
+<li>Embed in HTML:
+    <code>html
+    &lt;video id="video" controls&gt;&lt;/video&gt;
+    &lt;script src="https://cdn.jsdelivr.net/npm/hls.js@latest"&gt;&lt;/script&gt;
+    &lt;script&gt;
+      var video = document.getElementById('video');
+      var hls = new Hls();
+      hls.loadSource('http://YOUR-IP:8888/drone1_hls/index.m3u8');
+      hls.attachMedia(video);
+    &lt;/script&gt;</code></li>
+</ul>
+<hr />
+<h2 id="connecting-clients">Connecting Clients</h2>
+<p>How to publish (send) video to the server from cameras, drones, and encoding software.</p>
+<h3 id="publishing-via-rtsp">Publishing via RTSP</h3>
+<p>Most IP cameras and encoding apps can publish to an RTSP endpoint:</p>
+<pre><code>rtsp://SERVER-IP:8554/stream_name
+</code></pre>
+<p>The stream name (path) is created automatically when the first publisher connects. Use any name you want — <code>drone1</code>, <code>camera-north</code>, <code>uas</code>, etc.</p>
+<p><strong>OBS Studio:</strong>
+1. Settings → Stream → Service: Custom
+2. Server: <code>rtsp://SERVER-IP:8554/obs-stream</code>
+3. Start Streaming</p>
+<p><strong>FFmpeg (file or device):</strong></p>
+<pre><code class="language-bash">ffmpeg -re -i input.mp4 -c copy -f rtsp rtsp://SERVER-IP:8554/mystream
+</code></pre>
+<p><strong>IP Cameras (Axis, Hikvision, Dahua, etc.):</strong>
+Use the Pull Stream feature instead — enter the camera's RTSP URL in the web UI and the server pulls the feed automatically with auto-reconnection.</p>
+<h3 id="publishing-via-srt">Publishing via SRT</h3>
+<p>SRT is ideal for publishing over the internet or unreliable networks:</p>
+<pre><code>srt://SERVER-IP:8890?streamid=publish:stream_name
+</code></pre>
+<p><strong>FFmpeg:</strong></p>
+<pre><code class="language-bash">ffmpeg -re -i input.mp4 -c copy -f mpegts &quot;srt://SERVER-IP:8890?streamid=publish:drone1&quot;
+</code></pre>
+<p><strong>OBS Studio:</strong>
+1. Settings → Stream → Service: Custom
+2. Server: <code>srt://SERVER-IP:8890?streamid=publish:obs-stream</code>
+3. Start Streaming</p>
+<p><strong>Larix Broadcaster (iOS/Android):</strong>
+1. Settings → Connections → New Connection
+2. URL: <code>srt://SERVER-IP:8890?streamid=publish:mobile-cam</code></p>
+<h3 id="publishing-via-rtsps-encrypted">Publishing via RTSPS (Encrypted)</h3>
+<p>For encrypted publishing over TLS:</p>
+<pre><code>rtsps://SERVER-IP:8555/stream_name
+</code></pre>
+<p>Requires TLS certificates configured on the server (see <a href="#tls-certificates-rtsps">TLS Certificates</a>).</p>
+<h3 id="pull-streams-server-initiated">Pull Streams (Server-Initiated)</h3>
+<p>Instead of pushing from the source, the server can pull from an external RTSP/SRT source:</p>
+<ol>
+<li>Go to the <strong>Web UI</strong> → click a stream → <strong>Pull Stream</strong></li>
+<li>Enter the source URL: <code>rtsp://192.168.1.100:554/stream</code></li>
+<li>If the camera requires authentication, either:
+   - Embed credentials directly in the URL: <code>rtsp://user:password@192.168.1.100:554/stream</code>
+   - Or tick <strong>Use Credentials</strong> and enter the username and password in the fields below the URL</li>
+<li>The server connects, pulls the feed, and re-publishes it locally with auto-reconnection</li>
+</ol>
+<p>Or via API:</p>
+<pre><code class="language-bash"># Without credentials
+curl -k -u admin:changeme -X POST https://SERVER-IP:3000/api/streams/camera1/pull \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;url&quot;: &quot;rtsp://192.168.1.100:554/stream&quot;}'
+
+# With credentials (either format works)
+curl -k -u admin:changeme -X POST https://SERVER-IP:3000/api/streams/camera1/pull \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;url&quot;: &quot;rtsp://192.168.1.100:554/stream&quot;, &quot;username&quot;: &quot;user&quot;, &quot;password&quot;: &quot;pass&quot;}'
+</code></pre>
+<h3 id="connecting-atak-uas-tool">Connecting ATAK UAS Tool</h3>
+<ol>
+<li>Install both ATAK and the UAS tool</li>
+<li>Start both, connect to the UAS, ensure you can see video within ATAK</li>
+<li>Go to <strong>Settings</strong> → Tool Preferences → UAS Tool Preferences → Video Broadcast</li>
+<li>Set your stream settings as needed.</li>
+</ol>
+<p>Note: if using SRT, you may need to add the <code>streamid=publish:STREAM_NAME</code> UAS may not add it for you. </p>
+<h3 id="connecting-atak-helmcam">Connecting ATAK Helmcam</h3>
+<ol>
+<li>Install Helmcam</li>
+<li>Connect your encoding hardware to the EUD</li>
+<li>Start Helmcam </li>
+<li>Go to <strong>Edit Configuration</strong></li>
+<li>Set the Stream Destination then save the configuration </li>
+<li>Start the stream</li>
+</ol>
+<h3 id="connecting-atak-icu">Connecting ATAK ICU</h3>
+<ol>
+<li>Install ICU</li>
+<li>Go to Settings</li>
+<li>Select your camera, orientation</li>
+<li>Set you Media Preferences as needed for your mission</li>
+<li>Tap Broadcast Preferences</li>
+<li>Change Destination to "Local Area Network"</li>
+<li>Set your Delivery Method to RTSP or RTSPS</li>
+<li>Set the RTSP Server Address in the format of <code>ip:port/path</code> or <code>url:port/path</code></li>
+<li>Hit back until you see the camera view</li>
+<li>Start the broadcast </li>
+</ol>
+<hr />
+<h2 id="viewing-streams">Viewing Streams</h2>
+<p>How to watch streams from the server on different devices and applications.</p>
+<h3 id="watching-in-atak-and-wintak">Watching in ATAK and WinTAK</h3>
+<p>Use the built in TAK video playing to watch the video with in ATAK.</p>
+<p>Note: iTAK does not support SRT or RTSPS, if using iTAK, you must use RTSP. </p>
+<h3 id="web-browser">Web Browser</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>URL</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Web UI Dashboard</strong></td>
+<td><code>https://SERVER-IP:3000</code></td>
+<td>Stream list with one-click HLS playback</td>
+</tr>
+<tr>
+<td><strong>ABR Player</strong></td>
+<td><code>https://SERVER-IP:3000/hls/{stream}/player</code></td>
+<td>Built-in player (auto-detects ABR or native HLS)</td>
+</tr>
+<tr>
+<td><strong>Video Wall</strong></td>
+<td><code>https://SERVER-IP:3000/videowall</code></td>
+<td>Multi-stream grid view</td>
+</tr>
+<tr>
+<td><strong>Direct HLS (H.264)</strong></td>
+<td><code>http://SERVER-IP:8888/{stream}_hls/index.m3u8</code></td>
+<td>Safari native; Chrome needs hls.js</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Tip:</strong> Chrome desktop cannot play <code>.m3u8</code> natively. Use the <code>/player</code> URL or install an HLS browser extension.</p>
+</blockquote>
+<h3 id="vlc-media-player">VLC Media Player</h3>
+<pre><code class="language-bash"># RTSP
+vlc rtsp://SERVER-IP:8554/drone1
+
+# RTSPS (encrypted)
+vlc rtsps://SERVER-IP:8555/drone1
+
+# SRT
+vlc &quot;srt://SERVER-IP:8890?streamid=read:drone1&quot;
+
+# HLS
+vlc http://SERVER-IP:8888/drone1/index.m3u8
+
+# ABR HLS (adaptive bitrate)
+vlc https://SERVER-IP:3000/hls/drone1/master.m3u8
+</code></pre>
+<h3 id="ffplay">FFplay</h3>
+<pre><code class="language-bash">ffplay rtsp://SERVER-IP:8554/drone1
+ffplay -rtsp_transport udp rtsp://SERVER-IP:8554/drone1    # Lower latency
+ffplay &quot;srt://SERVER-IP:8890?streamid=read:drone1&quot;
+ffplay http://SERVER-IP:8888/drone1/index.m3u8
+</code></pre>
+<h3 id="atak-android-team-awareness-kit">ATAK (Android Team Awareness Kit)</h3>
+<p>ATAK supports RTSP, RTSPS, and SRT video feeds natively:</p>
+<ul>
+<li><strong>RTSP</strong>: <code>rtsp://SERVER-IP:8554/drone1</code></li>
+<li><strong>RTSPS</strong>: <code>rtsps://SERVER-IP:8555/drone1</code> (requires trusted CA certificate — self-signed will not work)</li>
+<li><strong>SRT</strong>: <code>srt://SERVER-IP:8890?streamid=read:drone1</code></li>
+<li><strong>HLS</strong>: <code>https://SERVER-IP:3000/hls/drone1/master.m3u8</code> (ABR adaptive bitrate)</li>
+</ul>
+<p>For RTSPS with ATAK, use a certificate from a recognized Certificate Authority (Let's Encrypt, commercial CA). ATAK rejects self-signed certificates.</p>
+<h3 id="mobile-devices-ios--android">Mobile Devices (iOS / Android)</h3>
+<table>
+<thead>
+<tr>
+<th>App</th>
+<th>Protocols</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>VLC Mobile</strong></td>
+<td>RTSP, HLS</td>
+<td>Free, supports all protocols</td>
+</tr>
+<tr>
+<td><strong>ATAK</strong></td>
+<td>RTSP, RTSPS, SRT, HLS</td>
+<td>TAK ecosystem integration</td>
+</tr>
+<tr>
+<td><strong>Safari (iOS)</strong></td>
+<td>HLS</td>
+<td>Native <code>.m3u8</code> playback, use ABR URL</td>
+</tr>
+<tr>
+<td><strong>Larix Player</strong></td>
+<td>SRT, RTSP</td>
+<td>Low-latency SRT playback</td>
+</tr>
+</tbody>
+</table>
+<p><strong>iOS Safari</strong> — open directly:</p>
+<pre><code>https://SERVER-IP:3000/hls/drone1/master.m3u8
+</code></pre>
+<p><strong>Android</strong> — use VLC or the web UI player:</p>
+<pre><code>https://SERVER-IP:3000/hls/drone1/player
+</code></pre>
+<h3 id="embedding-in-web-applications">Embedding in Web Applications</h3>
+<p>Use the HLS CORS Proxy for cross-origin embedding (no auth required):</p>
+<pre><code class="language-html">&lt;video id=&quot;video&quot; controls autoplay muted&gt;&lt;/video&gt;
+&lt;script src=&quot;https://cdn.jsdelivr.net/npm/hls.js@latest&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+  var hls = new Hls();
+  hls.loadSource('https://SERVER-IP:3000/api/hls/proxy/drone1/index.m3u8');
+  hls.attachMedia(document.getElementById('video'));
+&lt;/script&gt;
+</code></pre>
+<p>See <a href="#hls-cors-proxy-external-embedding">HLS CORS Proxy</a> and <a href="#embedding-abr-hls">Embedding ABR HLS</a> for details and error recovery patterns.</p>
+<hr />
+<h2 id="authentication--security">Authentication &amp; Security</h2>
+<p>All pages and API endpoints require authentication. Three methods are supported:</p>
+<h3 id="login-methods">Login Methods</h3>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>Usage</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Session (Cookie)</strong></td>
+<td>Web UI login form at <code>/login</code></td>
+<td>7-day remember-me cookie, <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code>. Ends when the password changes or with <strong>Sign Out Everywhere</strong></td>
+</tr>
+<tr>
+<td><strong>API Key</strong></td>
+<td><code>X-API-Key</code> header</td>
+<td>Generated via Settings UI, never stored in plaintext. Cannot manage keys or the password, or change VPN or certificate settings</td>
+</tr>
+<tr>
+<td><strong>Basic Auth</strong></td>
+<td><code>Authorization: Basic …</code> header</td>
+<td>Standard HTTP Basic for scripts/curl</td>
+</tr>
+</tbody>
+</table>
+<h3 id="default-credentials">Default Credentials</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Set via</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ADMIN_USERNAME</code></td>
+<td><code>admin</code></td>
+<td><code>docker-compose.yml</code> environment</td>
+</tr>
+<tr>
+<td><code>ADMIN_PASSWORD</code></td>
+<td><code>changeme</code></td>
+<td><code>docker-compose.yml</code> environment</td>
+</tr>
+</tbody>
+</table>
+<p>Until a new password is chosen, the API answers <code>403</code> with <code>password_change_required</code> and every page asks for one. Scripts that use <code>admin:changeme</code> stop working until then.</p>
+<h3 id="rate-limiting">Rate Limiting</h3>
+<ul>
+<li><strong>Wrong passwords</strong>: 5 per minute from one address. This counts the sign-in page, Basic sign-in and the change-password form together. After that the answer is <code>429</code> with <code>Retry-After</code>; browsers that are already signed in keep working</li>
+<li><strong>Login endpoint</strong>: 20 requests per minute from one address</li>
+<li>Failed login attempts are recorded in the audit log</li>
+</ul>
+<h3 id="audit-logging">Audit Logging</h3>
+<p>All security events are logged to <code>data/logs/audit.log</code>:
+- <code>login</code> / <code>login_failed</code> — successful and failed logins
+- <code>logout</code> — session ended
+- <code>api_key_created</code> / <code>api_key_revoked</code> — API key lifecycle</p>
+<p>View recent entries via the Settings page or <code>GET /api/audit?lines=200</code>.</p>
+<h3 id="public-endpoints-no-auth-required">Public Endpoints (No Auth Required)</h3>
+<p>The following paths bypass authentication:
+- <code>/api/health</code> — health check
+- <code>/api/auth/login</code>, <code>/api/auth/status</code> — login flow
+- <code>/login</code>, <code>/static/</code> — login page and static assets
+- <code>/hls/</code> — ABR HLS playlists and segments
+- <code>/api/hls/proxy/</code> — CORS-enabled HLS proxy for external embedding</p>
+<h3 id="quick-examples">Quick Examples</h3>
+<pre><code class="language-bash"># Session login
+curl -k -c cookies.txt -X POST https://localhost:3000/api/auth/login \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;username&quot;:&quot;admin&quot;,&quot;password&quot;:&quot;changeme&quot;}'
+
+# Use session cookie
+curl -k -b cookies.txt https://localhost:3000/api/streams
+
+# Use API key
+curl -k -H &quot;X-API-Key: your-api-key&quot; https://localhost:3000/api/streams
+
+# Use Basic auth
+curl -k -u admin:changeme https://localhost:3000/api/streams
+</code></pre>
+<hr />
+<h2 id="abr-hls-streaming-adaptive-bitrate">ABR HLS Streaming (Adaptive Bitrate)</h2>
+<p>Multi-rendition HLS transcoding with configurable quality levels served directly from the Flask application.</p>
+<h3 id="how-it-works">How It Works</h3>
+<ol>
+<li>Enable ABR for a stream via the web UI or <code>POST /api/streams/{stream}/abr</code></li>
+<li>FFmpeg reads the RTSP source and transcodes into multiple renditions (e.g. High + Low)</li>
+<li>HLS playlists and segments are written to <code>data/hls/{stream}/</code></li>
+<li>A master playlist at <code>/hls/{stream}/master.m3u8</code> lists all variants</li>
+<li>Clients (HLS.js, VideoJS, Safari) auto-switch quality based on bandwidth</li>
+</ol>
+<h3 id="architecture-orphan-and-move-on">Architecture: Orphan and Move On</h3>
+<p>The ABR service uses an "orphan and move on" pattern for FFmpeg process management:</p>
+<ul>
+<li><strong>Stall detection</strong>: A background thread checks variant playlist mtimes every 10 seconds. If no playlist has been updated in 30 seconds (<code>STALL_TIMEOUT</code>), the stream is considered stalled.</li>
+<li><strong>No blocking waits</strong>: When restarting, the old FFmpeg process is sent <code>SIGKILL</code> but never <code>wait()</code>-ed on. This prevents hangs if FFmpeg enters D-state (uninterruptible sleep, e.g. NFS mounts, stuck I/O).</li>
+<li><strong>Automatic restart</strong>: On stall or unexpected exit, a new FFmpeg process is spawned immediately with fresh RTSP connections.</li>
+<li><strong>Startup grace period</strong>: Stall detection is suppressed for the first 15 seconds (<code>STARTUP_GRACE</code>) to allow FFmpeg to probe, connect, and write the first segments.</li>
+</ul>
+<h3 id="ffmpeg-stderr-handling">FFmpeg stderr Handling</h3>
+<blockquote>
+<p><strong>Critical implementation detail</strong>: FFmpeg's stderr output is redirected to log files (<code>/opt/app/logs/ffmpeg/{stream}.log</code>), <strong>not</strong> to <code>subprocess.PIPE</code>.</p>
+</blockquote>
+<p>Using <code>subprocess.PIPE</code> for stderr without reading from it causes a <strong>pipe buffer deadlock</strong>: the OS pipe buffer is ~64KB on Linux, and FFmpeg's progress output (<code>frame=</code>, <code>size=</code>, <code>bitrate=</code> lines) fills it within ~200-230 seconds. Once full, FFmpeg's <code>write()</code> call blocks indefinitely, freezing the entire transcoding pipeline. Redirecting to a file eliminates the buffer limit entirely.</p>
+<p>FFmpeg is also started with <code>-loglevel warning</code> to suppress progress lines and reduce log volume. On stall or exit, the last 15 lines of the log file are printed to the application log for diagnostics.</p>
+<h3 id="configurable-settings">Configurable Settings</h3>
+<p>Rendition profiles are configurable in <strong>Settings → ABR Settings</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>High Default</th>
+<th>Low Default</th>
+<th>Options</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Resolution</td>
+<td>1280×720</td>
+<td>640×360</td>
+<td>1920×1080, 1280×720, 854×480, 640×360, 426×240</td>
+</tr>
+<tr>
+<td>Bitrate</td>
+<td>2500 kbps</td>
+<td>800 kbps</td>
+<td>4000, 2500, 1500, 1000, 800, 500, 300 kbps</td>
+</tr>
+<tr>
+<td>Framerate</td>
+<td>30 fps</td>
+<td>15 fps</td>
+<td>30, 25, 15, 10 fps</td>
+</tr>
+</tbody>
+</table>
+<p>Settings are applied immediately to running ABR processes.</p>
+<h3 id="abr-urls">ABR URLs</h3>
+<table>
+<thead>
+<tr>
+<th>URL</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/hls/{stream}/master.m3u8</code></td>
+<td>Raw ABR master playlist (for VLC, ffplay, TAK, any HLS client)</td>
+</tr>
+<tr>
+<td><code>/hls/{stream}/player</code></td>
+<td>Embedded hls.js player page (for browser viewing)</td>
+</tr>
+<tr>
+<td><code>/hls/{stream}/v0/index.m3u8</code></td>
+<td>High-quality variant playlist</td>
+</tr>
+<tr>
+<td><code>/hls/{stream}/v1/index.m3u8</code></td>
+<td>Low-quality variant playlist</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note</strong>: Chrome desktop cannot play <code>.m3u8</code> files natively. Use the <code>/player</code> URL for browser viewing, or the raw <code>.m3u8</code> URLs with apps that have native HLS support (VLC, ffplay, Safari, TAK, mobile browsers).</p>
+</blockquote>
+<h3 id="embedded-player">Embedded Player</h3>
+<p>The built-in player at <code>/hls/{stream}/player</code> provides:
+- <strong>Automatic source detection</strong>: Uses ABR master playlist when ABR is active, falls back to MediaMTX native HLS (via CORS proxy) when ABR is not running
+- Playback via hls.js with automatic quality switching (ABR mode) or single-stream playback (Native mode)
+- Quality selector for manual rendition override (ABR mode only)
+- Source mode label showing "ABR mode" or "Native mode"
+- Full error recovery: <code>recoverMediaError()</code> for media errors, <code>startLoad()</code> for network drops, automatic stream reload as last resort
+- Status overlay during reconnection</p>
+<h3 id="embedding-abr-hls">Embedding ABR HLS</h3>
+<p>For embedding in your own page, use hls.js with error recovery:</p>
+<pre><code class="language-html">&lt;video id=&quot;video&quot; controls&gt;&lt;/video&gt;
+&lt;script src=&quot;https://cdn.jsdelivr.net/npm/hls.js@latest&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+  var video = document.getElementById('video');
+  if (Hls.isSupported()) {
+    var hls = new Hls({ lowLatencyMode: true, backBufferLength: 90 });
+    hls.loadSource('https://YOUR-IP:3000/hls/drone1/master.m3u8');
+    hls.attachMedia(video);
+
+    // Error recovery (important for long-running streams)
+    hls.on(Hls.Events.ERROR, function(event, data) {
+      if (data.fatal) {
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+          hls.recoverMediaError();
+        } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          hls.startLoad();
+        } else {
+          hls.destroy();
+          hls = new Hls({ lowLatencyMode: true, backBufferLength: 90 });
+          hls.loadSource('https://YOUR-IP:3000/hls/drone1/master.m3u8');
+          hls.attachMedia(video);
+        }
+      }
+    });
+  }
+&lt;/script&gt;
+</code></pre>
+<hr />
+<h2 id="hls-cors-proxy-external-embedding">HLS CORS Proxy (External Embedding)</h2>
+<p>A CORS-enabled proxy that forwards MediaMTX HLS streams through the Flask server, allowing external web applications to embed video using standard players like VideoJS or HLS.js without cross-origin issues.</p>
+<h3 id="url-format">URL Format</h3>
+<pre><code>https://localhost:3000/api/hls/proxy/{stream}/{filename}
+</code></pre>
+<ul>
+<li><strong>No authentication required</strong> — designed for embedding in external systems</li>
+<li><strong>Full CORS headers</strong> — <code>Access-Control-Allow-Origin: *</code></li>
+<li><strong>Preflight support</strong> — <code>OPTIONS</code> requests return <code>204</code></li>
+<li><strong>m3u8 rewriting</strong> — segment URLs in playlists are rewritten to go through the proxy</li>
+</ul>
+<h3 id="supported-file-types">Supported File Types</h3>
+<p><code>.m3u8</code>, <code>.ts</code>, <code>.m4s</code>, <code>.mp4</code></p>
+<h3 id="example-videojs-player">Example: VideoJS Player</h3>
+<pre><code class="language-html">&lt;video-js id=&quot;player&quot; class=&quot;vjs-default-skin&quot; controls autoplay muted
+          width=&quot;640&quot; height=&quot;360&quot;&gt;
+  &lt;source src=&quot;https://YOUR-IP:3000/api/hls/proxy/drone1/index.m3u8&quot;
+          type=&quot;application/x-mpegURL&quot;&gt;
+&lt;/video-js&gt;
+&lt;script src=&quot;https://vjs.zencdn.net/8.10.0/video.min.js&quot;&gt;&lt;/script&gt;
+&lt;link href=&quot;https://vjs.zencdn.net/8.10.0/video-js.css&quot; rel=&quot;stylesheet&quot;&gt;
+</code></pre>
+<h3 id="example-hlsjs">Example: HLS.js</h3>
+<pre><code class="language-javascript">var hls = new Hls();
+hls.loadSource('https://YOUR-IP:3000/api/hls/proxy/drone1/index.m3u8');
+hls.attachMedia(document.getElementById('video'));
+</code></pre>
+<h3 id="environment-variable">Environment Variable</h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MEDIAMTX_HLS_URL</code></td>
+<td><code>http://localhost:8888</code></td>
+<td>Upstream MediaMTX HLS address</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2 id="stream-standby">Stream Standby</h2>
+<p>When a publisher disconnects, the stream enters <strong>standby</strong> mode instead of disappearing. This preserves stream state (name, viewers, recording config) so it can resume instantly when the publisher reconnects.</p>
+<h3 id="configuration">Configuration</h3>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Default</th>
+<th>Range</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>standby_enabled</code></td>
+<td><code>true</code></td>
+<td>bool</td>
+<td>Enable/disable standby tracking</td>
+</tr>
+<tr>
+<td><code>standby_timeout_minutes</code></td>
+<td><code>60</code></td>
+<td>0–14400 (10 days)</td>
+<td>Auto-remove standby streams after this time (0 = never)</td>
+</tr>
+</tbody>
+</table>
+<p>Configure in <strong>Settings → Stream Standby</strong> or via <code>POST /api/settings</code>.</p>
+<h3 id="behavior">Behavior</h3>
+<ol>
+<li>Publisher connects → stream marked <strong>active</strong></li>
+<li>Publisher disconnects → stream marked <strong>standby</strong> with <code>disconnect_time</code></li>
+<li>Background sweep runs every 30 seconds, removes expired standby streams</li>
+<li>State persists across server restarts (<code>data/standby_streams.json</code>)</li>
+<li>WebSocket event <code>stream_standby_update</code> broadcasts on every change</li>
+</ol>
+<h3 id="manual-removal">Manual Removal</h3>
+<pre><code class="language-http">DELETE /api/streams/{stream_name}/standby
+</code></pre>
+<p>Remove a stream from standby tracking immediately.</p>
+<hr />
+<h2 id="docker-health-check">Docker Health Check</h2>
+<p>The container includes a built-in health check:</p>
+<pre><code class="language-dockerfile">HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD curl -k -sf https://localhost:3000/health || exit 1
+</code></pre>
+<p>Check container health:</p>
+<pre><code class="language-bash">docker inspect --format='{{.State.Health.Status}}' tak-video-restreamer
+</code></pre>
+<hr />
+<h2 id="gpu-encoding-optional">GPU Encoding (Optional)</h2>
+<h3 id="overview_1">Overview</h3>
+<p>NVIDIA NVENC is available as an optional drop-in replacement for CPU-based libx264. It handles the same workloads faster and at lower CPU cost — useful when transcoding several streams simultaneously or running on hardware where CPU headroom is limited. Quality at similar settings is comparable to software encoding.</p>
+<h3 id="system-requirements">System Requirements</h3>
+<p><strong>Hardware:</strong>
+- NVIDIA GPU with NVENC support (GTX 1050+, RTX series, Tesla, Quadro)
+- Minimum 2GB VRAM recommended
+- PCIe connection to host system</p>
+<p><strong>Software:</strong>
+- Docker with GPU support (<code>nvidia-docker2</code>)
+- NVIDIA GPU drivers (version 470+)
+- NVIDIA Container Toolkit installed on host</p>
+<p><strong>Supported GPUs:</strong>
+- Consumer: GTX 1050 Ti, GTX 1060/1070/1080, RTX 2060/3060/4060 and higher
+- Professional: Quadro P series, RTX A series, Tesla T4/V100
+- Full list: https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new</p>
+<h3 id="installation">Installation</h3>
+<p><strong>1. Install NVIDIA Container Toolkit (Ubuntu/Debian):</strong></p>
+<pre><code class="language-bash"># Add repository
+distribution=$(. /etc/os-release;echo $ID$VERSION_ID)
+curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | sudo apt-key add -
+curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | \
+  sudo tee /etc/apt/sources.list.d/nvidia-docker.list
+
+# Install
+sudo apt-get update
+sudo apt-get install -y nvidia-docker2
+
+# Restart Docker
+sudo systemctl restart docker
+
+# Test GPU access
+docker run --rm --gpus all nvidia/cuda:11.8.0-base-ubuntu22.04 nvidia-smi
+</code></pre>
+<p><strong>2. Enable GPU in docker-compose.yml:</strong></p>
+<pre><code class="language-yaml">services:
+  media:
+    environment:
+      - ENABLE_GPU_ENCODING=1  # Enable GPU encoding
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+</code></pre>
+<p><strong>3. Restart container:</strong></p>
+<pre><code class="language-bash">docker-compose down
+docker-compose up -d
+
+# Verify GPU is detected
+docker logs tak-video-restreamer | grep &quot;GPU Encoding&quot;
+# Should show: &quot;GPU Encoding: ENABLED - Using NVENC hardware acceleration&quot;
+</code></pre>
+<h3 id="performance-comparison">Performance Comparison</h3>
+<p><strong>CPU Encoding (libx264, 16 cores):</strong>
+- 1080p@30fps: ~60-80 fps encoding speed
+- 4K@30fps: ~15-20 fps encoding speed
+- Uses 80-100% CPU across all cores</p>
+<p><strong>GPU Encoding (NVENC, RTX 3060):</strong>
+- 1080p@30fps: ~300-400 fps encoding speed (4-5x faster)
+- 4K@30fps: ~100-120 fps encoding speed (5-6x faster)
+- Uses &lt;5% CPU, 20-30% GPU utilization</p>
+<p><strong>Quality:</strong>
+- NVENC produces comparable quality to CPU encoding at similar bitrates
+- Uses hardware-optimized presets (p1-p7, where p4 = medium quality)
+- VBR mode with constant quality target (CQ=23, similar to CRF=18)</p>
+<h3 id="transcoding-options-all-support-gpu">Transcoding Options (All Support GPU)</h3>
+<ol>
+<li><strong>MOV with corrected timecode</strong> - H.264 encoding</li>
+<li><strong>MP4 + KLV backup</strong> - H.264 encoding, KLV written to a separate <code>.klv.bin</code> sidecar</li>
+<li><strong>MXF + KLV backup</strong> - MPEG-2 encoding (CPU only, no NVENC support), KLV sidecar</li>
+</ol>
+<p>None of these embed KLV into the container. To produce a stream with a real embedded
+KLV data track, mux MPEG-TS with FFmpeg and keep the data stream with <code>-map 0</code> — see
+<a href="#klv-transport-constraints">KLV transport constraints</a>.</p>
+<h3 id="troubleshooting">Troubleshooting</h3>
+<p><strong>GPU not detected:</strong></p>
+<pre><code class="language-bash"># Check NVIDIA drivers
+nvidia-smi
+
+# Verify Docker GPU access
+docker run --rm --gpus all ubuntu nvidia-smi
+
+# Check container logs
+docker logs tak-video-restreamer | grep -i gpu
+</code></pre>
+<p><strong>FFmpeg NVENC errors:</strong></p>
+<pre><code class="language-bash"># Test NVENC availability in container
+docker exec tak-video-restreamer ffmpeg -encoders | grep nvenc
+# Should show: h264_nvenc, hevc_nvenc
+
+# Check GPU memory
+nvidia-smi --query-gpu=memory.used,memory.free --format=csv
+</code></pre>
+<p><strong>Concurrent encoding limit:</strong>
+- Consumer GPUs (GTX/RTX): 2-3 concurrent NVENC sessions
+- Professional GPUs (Quadro/Tesla): Unlimited sessions
+- Use <code>NVIDIA_VISIBLE_DEVICES=0</code> to limit to specific GPU</p>
+<h3 id="disabling-gpu-encoding">Disabling GPU Encoding</h3>
+<p>To switch back to CPU encoding:</p>
+<ol>
+<li><strong>Comment out environment variable:</strong></li>
+</ol>
+<pre><code class="language-yaml"># - ENABLE_GPU_ENCODING=1
+</code></pre>
+<ol start="2">
+<li><strong>Restart container:</strong></li>
+</ol>
+<pre><code class="language-bash">docker-compose restart
+</code></pre>
+<p>GPU encoding is disabled by default for maximum compatibility.</p>
+<hr />
+<h2 id="stream-behavior">Stream Behavior</h2>
+<h3 id="stream-path-uniqueness">Stream Path Uniqueness</h3>
+<p><strong>Each stream name (path) is unique and can only have one active publisher at a time.</strong></p>
+<p>When a publisher connects to MediaMTX:
+1. <strong>First publisher connects to <code>drone1</code></strong> → Stream path is created and becomes active
+2. <strong>Second publisher connects to same <code>drone1</code> path</strong> → MediaMTX <strong>replaces the first publisher</strong> with the second
+3. The stream name remains <code>drone1</code>, but the video source has changed</p>
+<p><strong>Key behaviors:</strong>
+- Stream names act as unique identifiers throughout the system
+- Multiple readers/viewers can watch the same stream simultaneously
+- Only one recording process per stream name is allowed
+- Only one pull stream (external source) per stream name is allowed
+- Attempting to start a duplicate recording returns an error: <code>Already recording</code></p>
+<h3 id="recording-and-file-management">Recording and File Management</h3>
+<p><strong>Recordings are organized by stream name:</strong></p>
+<pre><code>data/streams/
+├── drone1/
+│   ├── recording-2026-01-22T10-30-00-000Z.mov
+│   ├── recording-2026-01-22T11-00-00-000Z.mov
+│   └── recording-2026-01-22T11-30-00-000Z_transcoded.klv.bin
+├── drone2/
+│   └── recording-2026-01-22T10-00-00-000Z.mov
+└── camera1/
+    └── recording-2026-01-22T09-00-00-000Z.mov
+</code></pre>
+<ul>
+<li>All recordings for a stream go into the same directory: <code>data/streams/{stream_name}/</code></li>
+<li>Recording filenames include ISO 8601 timestamps to prevent conflicts</li>
+<li>Each recording can have associated metadata files (KLV JSON, thumbnails)</li>
+</ul>
+<h3 id="stop-vs-delete-operations">Stop vs Delete Operations</h3>
+<p><strong>Stop Stream</strong> (<code>POST /api/streams/{stream_name}/stop</code>):
+- Terminates all active processes (recording, pull streams, test publishers)
+- Kicks all connected viewers/readers
+- <strong>Preserves the stream path</strong> in MediaMTX
+- Stream can immediately accept new publishers
+- Use when temporarily pausing activity</p>
+<p><strong>Delete Stream</strong> (<code>DELETE /api/streams/{stream_name}</code>):
+- Performs all Stop Stream actions
+- <strong>Removes the stream path</strong> from the system
+- Cleans up configuration and state
+- Stream must be recreated before use
+- Use for permanent removal</p>
+<hr />
+<h2 id="api-documentation">API Documentation</h2>
+<h3 id="stream-management_1">Stream Management</h3>
+<h4 id="list-streams">List Streams</h4>
+<pre><code class="language-http">GET /api/streams
+</code></pre>
+<p>Returns list of all active streams with status information.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">[
+  {
+    &quot;name&quot;: &quot;drone1&quot;,
+    &quot;ready&quot;: true,
+    &quot;numReaders&quot;: 2,
+    &quot;bytesReceived&quot;: 1048576,
+    &quot;recording&quot;: true,
+    &quot;lastDataTime&quot;: &quot;2025-12-09T21:34:33+00:00&quot;
+  }
+]
+</code></pre>
+<h4 id="list-stream-paths">List Stream Paths</h4>
+<pre><code class="language-http">GET /api/streams/paths
+</code></pre>
+<p>Returns a simple list of all stream path names.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">[
+  &quot;drone1&quot;,
+  &quot;drone2&quot;,
+  &quot;camera1&quot;
+]
+</code></pre>
+<h4 id="get-stream-details">Get Stream Details</h4>
+<pre><code class="language-http">GET /api/streams/{stream_name}
+</code></pre>
+<p>Get detailed information about a specific stream including recording and pull status.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;drone1&quot;,
+  &quot;ready&quot;: true,
+  &quot;numReaders&quot;: 2,
+  &quot;bytesReceived&quot;: 1048576,
+  &quot;bytesSent&quot;: 524288,
+  &quot;recording&quot;: true,
+  &quot;pulling&quot;: false,
+  &quot;recordingInfo&quot;: {
+    &quot;startTime&quot;: 1732220400.5,
+    &quot;duration&quot;: 120.5,
+    &quot;outputFile&quot;: &quot;/opt/app/streams/drone1/recording-2025-11-21T20-00-00-500Z.mov&quot;
+  }
+}
+</code></pre>
+<h4 id="create-stream">Create Stream</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}
+</code></pre>
+<p>Create a new stream path. Stream will be ready to accept publishers.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Stream drone1 ready&quot;
+}
+</code></pre>
+<h4 id="stop-stream">Stop Stream</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/stop
+</code></pre>
+<p>Stop all stream processes while preserving the stream path. This endpoint:
+- Stops active recording (if running)
+- Stops pull stream (if running)
+- Stops test publishers (if running)
+- Kicks all connected viewers/readers
+- Disables auto-retry for pull streams
+- <strong>Keeps the stream path</strong> - can immediately accept new publishers</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Stream drone1 stopped (stopped: recording, pull stream) (kicked 2 connections)&quot;
+}
+</code></pre>
+<h4 id="delete-stream">Delete Stream</h4>
+<pre><code class="language-http">DELETE /api/streams/{stream_name}
+</code></pre>
+<p>Permanently delete stream and stop all active processes. This endpoint:
+- Performs all Stop Stream actions
+- Removes the stream path from MediaMTX
+- Cleans up stream configuration
+- Requires recreation before the stream can be used again</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Stream drone1 deleted&quot;
+}
+</code></pre>
+<h4 id="start-recording">Start Recording</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/record
+Content-Type: application/json
+
+{
+  &quot;reencode&quot;: true,   // Optional: re-encode to fix corruption
+  &quot;copyMode&quot;: true    // Optional: force stream-copy (no re-encode) for fastest recording
+}
+</code></pre>
+<h4 id="stop-recording">Stop Recording</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/stop-record
+</code></pre>
+<p>Stop active recording for the stream.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Recording stopped for drone1&quot;
+}
+</code></pre>
+<h4 id="get-stream-recording-status">Get Stream Recording Status</h4>
+<pre><code class="language-http">GET /api/streams/{stream_name}/recording-status
+</code></pre>
+<p>Get recording status for a specific stream.</p>
+<p><strong>Response (Recording Active):</strong></p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;drone1&quot;,
+  &quot;recording&quot;: true,
+  &quot;startTime&quot;: 1732220400.5,
+  &quot;duration&quot;: 120.5,
+  &quot;outputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;reencode&quot;: true
+}
+</code></pre>
+<p><strong>Response (Not Recording):</strong></p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;drone1&quot;,
+  &quot;recording&quot;: false
+}
+</code></pre>
+<h4 id="get-all-recording-status">Get All Recording Status</h4>
+<pre><code class="language-http">GET /api/recording-status
+</code></pre>
+<p>Get recording status for all streams.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;drone1&quot;: {
+    &quot;recording&quot;: true,
+    &quot;startTime&quot;: 1732220400.5,
+    &quot;duration&quot;: 120.5,
+    &quot;outputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;
+  },
+  &quot;camera1&quot;: {
+    &quot;recording&quot;: false
+  }
+}
+</code></pre>
+<h4 id="start-pull-stream">Start Pull Stream</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/pull
+Content-Type: application/json
+
+{
+  &quot;url&quot;: &quot;rtsp://source.example.com/stream&quot;,
+  &quot;username&quot;: &quot;optional&quot;,
+  &quot;password&quot;: &quot;optional&quot;
+}
+</code></pre>
+<h4 id="stop-pull-stream">Stop Pull Stream</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/stop-pull
+</code></pre>
+<p>Stop pulling from external source.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Pull stream stopped for camera1&quot;
+}
+</code></pre>
+<h4 id="get-stream-pull-status">Get Stream Pull Status</h4>
+<pre><code class="language-http">GET /api/streams/{stream_name}/pull-status
+</code></pre>
+<p>Get pull stream status for a specific stream.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;camera1&quot;,
+  &quot;active&quot;: true,
+  &quot;sourceUrl&quot;: &quot;rtsp://192.168.1.100:554/stream&quot;,
+  &quot;retryCount&quot;: 2,
+  &quot;autoRetry&quot;: true,
+  &quot;uptime&quot;: 3600.5
+}
+</code></pre>
+<h4 id="get-all-pull-status">Get All Pull Status</h4>
+<pre><code class="language-http">GET /api/pull-status
+</code></pre>
+<p>Get status of all pull streams.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">[
+  {
+    &quot;name&quot;: &quot;camera1&quot;,
+    &quot;active&quot;: true,
+    &quot;sourceUrl&quot;: &quot;rtsp://192.168.1.100:554/stream&quot;,
+    &quot;retryCount&quot;: 0,
+    &quot;autoRetry&quot;: true,
+    &quot;uptime&quot;: 3600.5
+  },
+  {
+    &quot;name&quot;: &quot;camera2&quot;,
+    &quot;active&quot;: false,
+    &quot;sourceUrl&quot;: &quot;rtsp://192.168.1.101:554/stream&quot;,
+    &quot;retryCount&quot;: 5,
+    &quot;autoRetry&quot;: true,
+    &quot;uptime&quot;: 0
+  }
+]
+</code></pre>
+<h3 id="recording-management">Recording Management</h3>
+<h4 id="list-recordings">List Recordings</h4>
+<pre><code class="language-http">GET /api/recordings
+</code></pre>
+<p>Returns all recorded files grouped by stream. Each file includes a <code>status</code> field: <code>"recording"</code> (actively being recorded) or <code>"finalized"</code> (recording complete).</p>
+<h4 id="download-recording">Download Recording</h4>
+<pre><code class="language-http">GET /api/recordings/{stream_name}/{filename}
+</code></pre>
+<h4 id="delete-recording">Delete Recording</h4>
+<pre><code class="language-http">DELETE /api/recordings/{stream_name}/{filename}
+</code></pre>
+<h4 id="get-thumbnail">Get Thumbnail</h4>
+<pre><code class="language-http">GET /api/recordings/{stream_name}/{filename}/thumbnail
+</code></pre>
+<p>Get thumbnail image for a recording (JPEG format).</p>
+<p><strong>Response:</strong> Binary image data (image/jpeg)</p>
+<h4 id="generate-thumbnail">Generate Thumbnail</h4>
+<pre><code class="language-http">POST /api/recordings/{stream_name}/{filename}/generate-thumbnail
+</code></pre>
+<p>Generate or regenerate thumbnail for a recording.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Thumbnail generated&quot;,
+  &quot;thumbnailPath&quot;: &quot;/opt/app/streams/drone1/recording.jpg&quot;
+}
+</code></pre>
+<h4 id="get-recording-metadata">Get Recording Metadata</h4>
+<pre><code class="language-http">GET /api/recordings/{stream_name}/{filename}/metadata
+</code></pre>
+<p>Get metadata embedded in the recording file.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;title&quot;: &quot;Recording: drone1&quot;,
+  &quot;date&quot;: &quot;2025-11-21&quot;,
+  &quot;custom_stream&quot;: &quot;drone1&quot;,
+  &quot;comment&quot;: &quot;Recorded from stream - drone1&quot;,
+  &quot;keywords&quot;: &quot;&quot;,
+  &quot;duration&quot;: 120.5,
+  &quot;codec&quot;: &quot;h264&quot;,
+  &quot;resolution&quot;: &quot;1920x1080&quot;
+}
+</code></pre>
+<h3 id="transcoding-apis">Transcoding APIs</h3>
+<h4 id="get-transcode-options">Get Transcode Options</h4>
+<pre><code class="language-http">GET /api/transcode/options
+</code></pre>
+<p>Returns available transcode options:
+- Option 1: MOV with corrected timecode (no KLV) — the default
+- Option 2: MP4 + KLV backup file
+- Option 3: MXF + KLV backup (broadcast standard)</p>
+<p>The web UI builds its option list from this endpoint, so the two can never drift apart.</p>
+<h4 id="start-transcode">Start Transcode</h4>
+<pre><code class="language-http">POST /api/transcode
+Content-Type: application/json
+
+{
+  &quot;inputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;option&quot;: 1,  // 1-3, default is 1 (MOV with corrected timecode)
+  &quot;streamName&quot;: &quot;drone1&quot;  // Optional
+}
+</code></pre>
+<p>Response:</p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Transcode started&quot;,
+  &quot;transcodeId&quot;: &quot;transcode_1732220400_1234&quot;,
+  &quot;inputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;option&quot;: 4,
+  &quot;expectedOutput&quot;: &quot;/opt/app/streams/drone1/recording_transcoded.ts&quot;
+}
+</code></pre>
+<p>Transcode completion is broadcast via WebSocket with event type <code>transcode_complete</code>.</p>
+<h4 id="get-transcode-status">Get Transcode Status</h4>
+<pre><code class="language-http">GET /api/transcode/{transcodeId}/status
+</code></pre>
+<p>Get status of a specific transcode job.</p>
+<p><strong>Response (Running):</strong></p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;transcode_1732220400_1234&quot;,
+  &quot;inputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;option&quot;: 4,
+  &quot;streamName&quot;: &quot;drone1&quot;,
+  &quot;status&quot;: &quot;running&quot;,
+  &quot;progress&quot;: 0,
+  &quot;startTime&quot;: 1732220400.5,
+  &quot;elapsed&quot;: 45.2,
+  &quot;expectedOutput&quot;: &quot;/opt/app/streams/drone1/recording_transcoded.ts&quot;,
+  &quot;error&quot;: null
+}
+</code></pre>
+<p><strong>Response (Completed):</strong></p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;transcode_1732220400_1234&quot;,
+  &quot;inputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;option&quot;: 4,
+  &quot;streamName&quot;: &quot;drone1&quot;,
+  &quot;status&quot;: &quot;completed&quot;,
+  &quot;progress&quot;: 100,
+  &quot;startTime&quot;: 1732220400.5,
+  &quot;elapsed&quot;: 120.5,
+  &quot;completedTime&quot;: 1732220521.0,
+  &quot;duration&quot;: 120.5,
+  &quot;expectedOutput&quot;: &quot;/opt/app/streams/drone1/recording_transcoded.ts&quot;,
+  &quot;outputFile&quot;: &quot;/opt/app/streams/drone1/recording_transcoded.ts&quot;,
+  &quot;outputSize&quot;: 45678900,
+  &quot;error&quot;: null
+}
+</code></pre>
+<p><strong>Response (Failed):</strong></p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;transcode_1732220400_1234&quot;,
+  &quot;inputFile&quot;: &quot;/opt/app/streams/drone1/recording.mov&quot;,
+  &quot;option&quot;: 4,
+  &quot;status&quot;: &quot;failed&quot;,
+  &quot;progress&quot;: 0,
+  &quot;startTime&quot;: 1732220400.5,
+  &quot;elapsed&quot;: 30.2,
+  &quot;completedTime&quot;: 1732220430.7,
+  &quot;duration&quot;: 30.2,
+  &quot;error&quot;: &quot;FFmpeg error: Input file not found&quot;
+}
+</code></pre>
+<h4 id="get-all-transcode-status">Get All Transcode Status</h4>
+<pre><code class="language-http">GET /api/transcode/status
+</code></pre>
+<p>Get status of all transcode jobs.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;active&quot;: [
+    {
+      &quot;id&quot;: &quot;transcode_1732220400_1234&quot;,
+      &quot;inputFile&quot;: &quot;recording.mov&quot;,
+      &quot;option&quot;: 4,
+      &quot;status&quot;: &quot;running&quot;,
+      &quot;progress&quot;: 45,
+      &quot;startTime&quot;: 1732220400.5,
+      &quot;elapsed&quot;: 30.5
+    }
+  ],
+  &quot;completed&quot;: [
+    {
+      &quot;id&quot;: &quot;transcode_1732220300_5678&quot;,
+      &quot;inputFile&quot;: &quot;recording2.mov&quot;,
+      &quot;option&quot;: 4,
+      &quot;status&quot;: &quot;completed&quot;,
+      &quot;progress&quot;: 100,
+      &quot;startTime&quot;: 1732220300.0,
+      &quot;elapsed&quot;: 120.5,
+      &quot;duration&quot;: 120.5,
+      &quot;outputFile&quot;: &quot;recording2_transcoded.ts&quot;,
+      &quot;outputSize&quot;: 45678900
+    }
+  ],
+  &quot;failed&quot;: [],
+  &quot;total&quot;: 2
+}
+</code></pre>
+<h3 id="klv-transport-constraints">KLV Transport Constraints</h3>
+<p>Two things silently strip or corrupt KLV. Both cost real debugging time, so they are
+worth knowing before you wire up a source.</p>
+<p><strong>1. KLV cannot be published over RTSP.</strong> FFmpeg's RTP muxer has no SMPTE336M
+payloader — mapping a KLV track into <code>-f rtsp</code> fails outright:</p>
+<pre><code>[rtp @ ...] Unsupported codec klv
+</code></pre>
+<p>Worse, FFmpeg's default stream selection never picks data streams, so a plain
+<code>-c copy -f rtsp</code> publish <em>succeeds</em> and quietly drops the KLV. MediaMTX then reports
+<code>tracks: ["H264"]</code> and there is nothing downstream to display. <strong>Publish over SRT, and
+always pass <code>-map 0</code>:</strong></p>
+<pre><code class="language-bash">ffmpeg -re -i input.ts -map 0 -c copy -f mpegts \
+  &quot;srt://localhost:8890?streamid=publish:drone1&quot;
+</code></pre>
+<p>MediaMTX's RTSP <em>output</em> handles KLV correctly — it advertises the track as
+<code>a=rtpmap:96 SMPTE336M/90000</code> (RFC 6597). The limitation is only on the publish side.</p>
+<p><strong>2. Some UAS muxers stamp KLV with the video's B-frame timestamps.</strong> The KLV PTS then
+runs backwards across every reordered GOP. MPEG-TS tolerates this because DTS stays
+monotonic, but RTP carries only one timestamp, so clients reading from MediaMTX's RTSP
+output drop the packets with <code>non monotonically increasing dts</code>. TVR repairs this
+automatically on pull streams via the <code>repair_klv_timestamps</code> setting (default on). To
+fix a file offline, without re-encoding video:</p>
+<pre><code class="language-bash">ffmpeg -i broken.ts -map 0 -c copy -bsf:d &quot;setts=pts=DTS:dts=DTS&quot; -f mpegts fixed.ts
+</code></pre>
+<p><strong>TAK client playback.</strong> WinTAK (PGSCMedia) is stricter than FFmpeg or VLC and fails
+with an opaque <code>Media Fatal Error</code> on variable frame rate, High profile, or B-frames.
+For a stream WinTAK reliably decodes:</p>
+<pre><code class="language-bash">-c:v libx264 -profile:v main -bf 0 -r 30 -fps_mode:v cfr -pix_fmt yuv420p
+</code></pre>
+<p>To check a source against all of the above, use the validator below.</p>
+<h3 id="stream-validation">Stream Validation</h3>
+<p><code>utils/validate_stream.py</code> checks a file or a live stream for KLV integrity and TAK
+client compatibility, and reports what to do about each problem it finds.</p>
+<pre><code class="language-bash">python utils/validate_stream.py /opt/app/streams/drone1/recording.ts
+python utils/validate_stream.py rtsp://localhost:8554/drone1
+python utils/validate_stream.py recording.ts --json --window 15
+</code></pre>
+<p>Checks performed:</p>
+<table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Fails when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>KLV track present</td>
+<td>No data track — usually means it was published over RTSP</td>
+</tr>
+<tr>
+<td>KLV timestamps monotonic</td>
+<td>PTS runs backwards (breaks at the RTP hop)</td>
+</tr>
+<tr>
+<td>Constant frame rate</td>
+<td>Frame intervals vary (a known WinTAK failure)</td>
+</tr>
+<tr>
+<td>TAK-safe video profile</td>
+<td>High profile or B-frames present</td>
+</tr>
+<tr>
+<td>KLV PES <code>stream_id</code></td>
+<td>Not <code>0xBD</code>; advisory only, FFmpeg always writes <code>0xFC</code></td>
+</tr>
+<tr>
+<td>ST 0601 decodes</td>
+<td>Payload is not a parseable UAS Local Set</td>
+</tr>
+</tbody>
+</table>
+<p>Exit code is <code>0</code> when all checks pass, <code>1</code> when any check fails, <code>2</code> if the target
+could not be read.</p>
+<h4 id="validate-a-stream-or-recording">Validate a Stream or Recording</h4>
+<pre><code class="language-http">POST /api/stream/validate
+Content-Type: application/json
+
+{
+  &quot;streamName&quot;: &quot;drone1&quot;
+}
+</code></pre>
+<p>Or against a recording, relative to <code>STREAMS_DIR</code>:</p>
+<pre><code class="language-json">{
+  &quot;videoFile&quot;: &quot;drone1/recording.ts&quot;,
+  &quot;window&quot;: 10
+}
+</code></pre>
+<p>Provide exactly one of <code>streamName</code> or <code>videoFile</code>. <code>window</code> is the number of seconds
+to sample (1–60, default 10).</p>
+<p>Response:</p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;report&quot;: {
+    &quot;target&quot;: &quot;drone1/recording.ts&quot;,
+    &quot;ok&quot;: false,
+    &quot;has_warnings&quot;: true,
+    &quot;checks&quot;: [
+      {
+        &quot;id&quot;: &quot;klv_timestamps&quot;,
+        &quot;name&quot;: &quot;KLV timestamps monotonic&quot;,
+        &quot;status&quot;: &quot;fail&quot;,
+        &quot;summary&quot;: &quot;KLV PTS runs backwards on 75/217 steps (34.6%).&quot;,
+        &quot;hint&quot;: &quot;Repair with: -c:d copy -bsf:d \&quot;setts=pts=DTS:dts=DTS\&quot;&quot;,
+        &quot;detail&quot;: { &quot;backward_steps&quot;: 75, &quot;backward_pct&quot;: 34.6 }
+      }
+    ]
+  }
+}
+</code></pre>
+<p>Each check carries a <code>status</code> of <code>pass</code>, <code>warn</code>, <code>fail</code>, or <code>skip</code>. The web UI surfaces
+failing and warning checks as a banner on the stream card (<strong>🔎 Check KLV</strong> on any live
+stream).</p>
+<h3 id="klv-parsing-support">KLV Parsing Support</h3>
+<p><code>shared/klv.py</code> decodes the MISB ST 0601.19 UAS Datalink Local Set. Reading KLV out of
+a file or a binary dump is also available as a CLI:</p>
+<pre><code class="language-bash">python utils/read_klv.py recording.ts
+python utils/read_klv.py metadata.klv.bin --json out.json
+</code></pre>
+<p><strong>MISB ST 0601.19 Tags Supported (All 89):</strong>
+- Tag 1: Checksum
+- Tag 2: UNIX Timestamp (microseconds)
+- Tag 3-4: Mission ID / Platform Designation
+- Tag 5-7: Platform Heading/Pitch/Roll (corrected formulas)
+- Tag 13-14: Sensor Lat/Lon (±90°/±180° with (2^31-1) divisor)
+- Tag 15: Sensor True Altitude (-900 to +19000m)
+- Tag 21: Slant Range (0-5000000m)
+- Tag 23-24: Target Lat/Lon
+- Tag 40-48: Target/Frame Corner Coordinates
+- Tag 51: Platform Vertical Speed (±180 m/s)
+- Tag 65: UAS LS Version Number
+- Tag 79-80: Platform/Gimbal Velocities (±327 m/s)
+- Tag 82-89: Full Precision Corners (8-byte double)
+- Plus 60+ additional tags (strings, flags, angles, positions)</p>
+<h3 id="test-pattern-generator-apis">Test Pattern Generator APIs</h3>
+<p>Generate synthetic video test patterns with 1kHz audio tone for testing stream ingestion.</p>
+<p><strong>Supported parameters (all endpoints):</strong>
+- <code>streamName</code> (required): Target stream name
+- <code>resolution</code> (optional, default: <code>"1280x720"</code>): Video resolution (e.g. <code>"1920x1080"</code>)
+- <code>duration</code> (optional, default: <code>60</code>): Duration in seconds. <code>0</code> = continuous (runs until manually stopped). Range: 5–3600.
+- <code>pattern</code> (optional, default: <code>"testsrc"</code>): FFmpeg lavfi source — <code>testsrc</code>, <code>testsrc2</code>, <code>smptebars</code>, <code>smptehdbars</code>, <code>color</code>
+- <code>framerate</code> (optional, default: <code>30</code>): Frame rate — <code>24</code>, <code>25</code>, <code>29.97</code>, <code>30</code>, <code>60</code></p>
+<h4 id="start-srt-test-pattern">Start SRT Test Pattern</h4>
+<pre><code class="language-http">POST /api/test/srt
+Content-Type: application/json
+
+{
+  &quot;streamName&quot;: &quot;test-input&quot;,
+  &quot;resolution&quot;: &quot;1280x720&quot;,
+  &quot;duration&quot;: 60,
+  &quot;pattern&quot;: &quot;smptebars&quot;
+}
+</code></pre>
+<p>Publishes to: <code>srt://localhost:8890?streamid=publish:test-input</code>
+View at: <code>srt://localhost:8890?streamid=read:test-input</code></p>
+<h4 id="start-rtsp-test-pattern-tcp">Start RTSP Test Pattern (TCP)</h4>
+<pre><code class="language-http">POST /api/test/rtsp
+Content-Type: application/json
+
+{
+  &quot;streamName&quot;: &quot;test-input&quot;,
+  &quot;resolution&quot;: &quot;1920x1080&quot;,
+  &quot;duration&quot;: 60
+}
+</code></pre>
+<p>Publishes to: <code>rtsp://localhost:8554/test-input</code> (TCP transport)</p>
+<h4 id="start-rtsps-test-pattern-tls-encrypted">Start RTSPS Test Pattern (TLS Encrypted)</h4>
+<pre><code class="language-http">POST /api/test/rtsps
+Content-Type: application/json
+
+{
+  &quot;streamName&quot;: &quot;test-secure&quot;,
+  &quot;resolution&quot;: &quot;1920x1080&quot;,
+  &quot;duration&quot;: 60
+}
+</code></pre>
+<p>Publishes to: <code>rtsps://localhost:8555/test-secure</code> (requires TLS)</p>
+<h4 id="start-rtsp-test-pattern-udp">Start RTSP Test Pattern (UDP)</h4>
+<pre><code class="language-http">POST /api/test/rtsp-udp
+Content-Type: application/json
+
+{
+  &quot;streamName&quot;: &quot;test-input&quot;,
+  &quot;resolution&quot;: &quot;1920x1080&quot;,
+  &quot;duration&quot;: 60
+}
+</code></pre>
+<p>Publishes to: <code>rtsp://localhost:8554/test-input</code> (UDP transport)</p>
+<p><strong>Response (All Endpoints):</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;testId&quot;: &quot;f47ac10b-58cc-4372-a567-0e02b2c3d479&quot;,
+  &quot;streamName&quot;: &quot;test-input&quot;,
+  &quot;message&quot;: &quot;Test pattern started&quot;,
+  &quot;url&quot;: &quot;rtsp://localhost:8554/test-input&quot;
+}
+</code></pre>
+<h4 id="list-active-tests">List Active Tests</h4>
+<pre><code class="language-http">GET /api/test/list
+</code></pre>
+<p>List all active test pattern publishers. Used by the test page for restore-on-refresh.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;tests&quot;: [
+    {
+      &quot;testId&quot;: &quot;f47ac10b-58cc-4372-a567-0e02b2c3d479&quot;,
+      &quot;running&quot;: true,
+      &quot;protocol&quot;: &quot;rtsp&quot;,
+      &quot;streamName&quot;: &quot;test-input&quot;,
+      &quot;resolution&quot;: &quot;1280x720&quot;,
+      &quot;duration&quot;: 60,
+      &quot;pattern&quot;: &quot;testsrc&quot;,
+      &quot;framerate&quot;: 30,
+      &quot;elapsed&quot;: 42
+    }
+  ]
+}
+</code></pre>
+<h4 id="get-test-status">Get Test Status</h4>
+<pre><code class="language-http">GET /api/test/{testId}/status
+</code></pre>
+<p>Check if test pattern is still running.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;testId&quot;: &quot;f47ac10b-58cc-4372-a567-0e02b2c3d479&quot;,
+  &quot;running&quot;: true,
+  &quot;status&quot;: &quot;running&quot;,
+  &quot;protocol&quot;: &quot;rtsp&quot;,
+  &quot;streamName&quot;: &quot;test-input&quot;,
+  &quot;resolution&quot;: &quot;1280x720&quot;,
+  &quot;duration&quot;: 60,
+  &quot;pattern&quot;: &quot;testsrc&quot;,
+  &quot;framerate&quot;: 30,
+  &quot;elapsed&quot;: 42
+}
+</code></pre>
+<h4 id="stop-test-pattern">Stop Test Pattern</h4>
+<pre><code class="language-http">POST /api/test/{testId}/stop
+</code></pre>
+<p>Terminate a running test pattern.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Test stopped&quot;
+}
+</code></pre>
+<h3 id="authentication-apis">Authentication APIs</h3>
+<h4 id="login">Login</h4>
+<pre><code class="language-http">POST /api/auth/login
+Content-Type: application/json
+
+{
+  &quot;username&quot;: &quot;admin&quot;,
+  &quot;password&quot;: &quot;changeme&quot;
+}
+</code></pre>
+<p>Limited to 5 wrong passwords and 20 requests per minute from one address.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;redirect&quot;: &quot;/&quot;,
+  &quot;default_password&quot;: true
+}
+</code></pre>
+<h4 id="logout">Logout</h4>
+<pre><code class="language-http">POST /api/auth/logout
+</code></pre>
+<h4 id="sign-out-everywhere">Sign Out Everywhere</h4>
+<pre><code class="language-http">POST /api/auth/logout-all
+</code></pre>
+<p>Ends every sign-in on all browsers and devices. API keys keep working.</p>
+<h4 id="check-auth-status-public">Check Auth Status (Public)</h4>
+<pre><code class="language-http">GET /api/auth/status
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;authenticated&quot;: true,
+  &quot;username&quot;: &quot;admin&quot;,
+  &quot;default_password&quot;: false
+}
+</code></pre>
+<p><code>default_password</code> is only ever <code>true</code> for somebody who is signed in.</p>
+<h4 id="get-current-user">Get Current User</h4>
+<pre><code class="language-http">GET /api/auth/me
+</code></pre>
+<h4 id="list-api-keys">List API Keys</h4>
+<pre><code class="language-http">GET /api/auth/keys
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">[
+  {
+    &quot;hash&quot;: &quot;a1b2c3...&quot;,
+    &quot;name&quot;: &quot;My Integration&quot;,
+    &quot;created&quot;: &quot;2026-01-20T14:30:00Z&quot;
+  }
+]
+</code></pre>
+<h4 id="create-api-key">Create API Key</h4>
+<pre><code class="language-http">POST /api/auth/keys
+Content-Type: application/json
+
+{
+  &quot;name&quot;: &quot;My Integration&quot;
+}
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;key&quot;: &quot;tvr_abc123...&quot;,
+  &quot;name&quot;: &quot;My Integration&quot;,
+  &quot;hash&quot;: &quot;a1b2c3...&quot;
+}
+</code></pre>
+<blockquote>
+<p><strong>Note:</strong> The raw <code>key</code> value is returned only once. Store it immediately.</p>
+</blockquote>
+<h4 id="revoke-api-key">Revoke API Key</h4>
+<pre><code class="language-http">DELETE /api/auth/keys/{key_hash}
+</code></pre>
+<h4 id="get-audit-log">Get Audit Log</h4>
+<pre><code class="language-http">GET /api/audit?lines=200
+</code></pre>
+<p>Returns the most recent audit log entries (default 200 lines).</p>
+<h3 id="tls--certificate-management-apis">TLS / Certificate Management APIs</h3>
+<h4 id="get-tls-settings">Get TLS Settings</h4>
+<pre><code class="language-http">GET /api/tls/settings
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;settings&quot;: {&quot;cert_type&quot;: &quot;self-signed&quot;},
+  &quot;cert&quot;: {&quot;cert_exists&quot;: true, &quot;valid&quot;: true, &quot;names&quot;: [&quot;192.168.1.50&quot;], &quot;expires&quot;: &quot;Dec 12 19:50:55 2036 GMT&quot;},
+  &quot;suggested_names&quot;: [&quot;192.168.1.50&quot;]
+}
+
+</code></pre>
+<h4 id="update-tls-settings">Update TLS Settings</h4>
+<pre><code class="language-http">POST /api/tls/settings
+Content-Type: application/json
+
+{
+  &quot;letsencrypt_domain&quot;: &quot;media.example.com&quot;
+}
+</code></pre>
+<h4 id="generate-self-signed-certificate">Generate Self-Signed Certificate</h4>
+<pre><code class="language-http">POST /api/tls/self-signed
+Content-Type: application/json
+
+{
+  &quot;names&quot;: [&quot;192.168.1.50&quot;, &quot;video.example.com&quot;]
+}
+</code></pre>
+<h4 id="request-lets-encrypt-certificate">Request Let's Encrypt Certificate</h4>
+<pre><code class="language-http">POST /api/tls/letsencrypt
+Content-Type: application/json
+
+{
+  &quot;domain&quot;: &quot;media.example.com&quot;,
+  &quot;email&quot;: &quot;admin@example.com&quot;
+}
+</code></pre>
+<p>Requires certbot installed in the container (included in Docker image) and <strong>port 80 exposed and publicly reachable</strong>. The endpoint runs <code>certbot --standalone</code> which binds port 80 inside the container to complete the ACME HTTP-01 challenge. Add <code>- "80:80"</code> to the <code>ports:</code> section in <code>docker-compose.yml</code> before calling this endpoint, then remove it afterwards.</p>
+<h4 id="renew-lets-encrypt-certificate">Renew Let's Encrypt Certificate</h4>
+<pre><code class="language-http">POST /api/tls/renew
+</code></pre>
+<h4 id="upload-custom-certificate">Upload Custom Certificate</h4>
+<pre><code class="language-http">POST /api/tls/upload
+Content-Type: multipart/form-data
+
+certificate: (file) server.crt
+key: (file) server.key
+</code></pre>
+<p>Accepted extensions: <code>.crt</code>, <code>.pem</code>, <code>.cer</code> for certificate; <code>.key</code>, <code>.pem</code> for private key.</p>
+<h4 id="get-certificate-status">Get Certificate Status</h4>
+<pre><code class="language-http">GET /api/tls/cert-status
+</code></pre>
+<h3 id="abr-hls-apis">ABR HLS APIs</h3>
+<h4 id="enable-abr-for-stream">Enable ABR for Stream</h4>
+<pre><code class="language-http">POST /api/streams/{stream_name}/abr
+</code></pre>
+<p>Starts FFmpeg multi-rendition HLS transcoding for the stream.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;ABR started for drone1&quot;,
+  &quot;master_playlist&quot;: &quot;/hls/drone1/master.m3u8&quot;
+}
+</code></pre>
+<h4 id="disable-abr-for-stream">Disable ABR for Stream</h4>
+<pre><code class="language-http">DELETE /api/streams/{stream_name}/abr
+</code></pre>
+<h4 id="get-abr-status-for-stream">Get ABR Status for Stream</h4>
+<pre><code class="language-http">GET /api/streams/{stream_name}/abr/status
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;stream&quot;: &quot;drone1&quot;,
+  &quot;active&quot;: true,
+  &quot;master_playlist&quot;: &quot;/hls/drone1/master.m3u8&quot;,
+  &quot;variants&quot;: [
+    {&quot;index&quot;: 0, &quot;resolution&quot;: &quot;1280x720&quot;, &quot;bitrate&quot;: 2500000},
+    {&quot;index&quot;: 1, &quot;resolution&quot;: &quot;640x360&quot;, &quot;bitrate&quot;: 800000}
+  ]
+}
+</code></pre>
+<h4 id="list-all-active-abr-processes">List All Active ABR Processes</h4>
+<pre><code class="language-http">GET /api/abr
+</code></pre>
+<h4 id="get-abr-settings">Get ABR Settings</h4>
+<pre><code class="language-http">GET /api/settings/abr
+</code></pre>
+<p>Returns current ABR rendition settings and dropdown options.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;high&quot;: {&quot;resolution&quot;: &quot;1280x720&quot;, &quot;bitrate&quot;: 2500, &quot;framerate&quot;: 30},
+  &quot;low&quot;: {&quot;resolution&quot;: &quot;640x360&quot;, &quot;bitrate&quot;: 800, &quot;framerate&quot;: 15},
+  &quot;options&quot;: {
+    &quot;resolutions&quot;: [&quot;1920x1080&quot;, &quot;1280x720&quot;, &quot;854x480&quot;, &quot;640x360&quot;, &quot;426x240&quot;],
+    &quot;bitrates&quot;: [4000, 2500, 1500, 1000, 800, 500, 300],
+    &quot;framerates&quot;: [30, 25, 15, 10]
+  }
+}
+</code></pre>
+<h4 id="update-abr-settings">Update ABR Settings</h4>
+<pre><code class="language-http">POST /api/settings/abr
+Content-Type: application/json
+
+{
+  &quot;high&quot;: {&quot;resolution&quot;: &quot;1920x1080&quot;, &quot;bitrate&quot;: 4000, &quot;framerate&quot;: 30},
+  &quot;low&quot;: {&quot;resolution&quot;: &quot;854x480&quot;, &quot;bitrate&quot;: 1000, &quot;framerate&quot;: 15}
+}
+</code></pre>
+<h3 id="hls-cors-proxy-api">HLS CORS Proxy API</h3>
+<h4 id="proxy-mediamtx-hls-public--no-auth">Proxy MediaMTX HLS (Public — No Auth)</h4>
+<pre><code class="language-http">GET /api/hls/proxy/{stream_name}/{filename}
+</code></pre>
+<p>Proxies HLS content from MediaMTX with full CORS headers. Supports <code>GET</code>, <code>HEAD</code>, and <code>OPTIONS</code> methods.</p>
+<ul>
+<li><code>.m3u8</code> playlists have segment URLs rewritten to go through the proxy</li>
+<li>Valid filenames: alphanumeric, dots, underscores, hyphens (<code>.m3u8</code>, <code>.ts</code>, <code>.m4s</code>, <code>.mp4</code>)</li>
+<li>Stream names: alphanumeric, underscores, dots, hyphens (max 128 chars)</li>
+</ul>
+<p><strong>CORS Headers:</strong></p>
+<pre><code>Access-Control-Allow-Origin: *
+Access-Control-Allow-Methods: GET, HEAD, OPTIONS
+Access-Control-Allow-Headers: Content-Type, Range, X-API-Key
+Access-Control-Max-Age: 86400
+</code></pre>
+<h3 id="standby-api">Standby API</h3>
+<h4 id="remove-stream-from-standby">Remove Stream from Standby</h4>
+<pre><code class="language-http">DELETE /api/streams/{stream_name}/standby
+</code></pre>
+<p>Immediately removes a stream from standby tracking.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;message&quot;: &quot;Removed drone1 from standby&quot;
+}
+</code></pre>
+<h3 id="system-status">System Status</h3>
+<h4 id="health-check">Health Check</h4>
+<pre><code class="language-http">GET /health
+</code></pre>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;status&quot;: &quot;healthy&quot;,
+  &quot;timestamp&quot;: &quot;2025-12-09T21:34:33.239891+00:00&quot;,
+  &quot;systemStartTime&quot;: &quot;2025-12-09T20:00:00+00:00&quot;,
+  &quot;mediamtx&quot;: &quot;up&quot;,
+  &quot;klvAvailable&quot;: true,
+  &quot;srtBufferAvailable&quot;: true,
+  &quot;activeRecordings&quot;: 2,
+  &quot;activePullStreams&quot;: 1,
+  &quot;pullStreamConfigs&quot;: 3,
+  &quot;autoRecordEnabled&quot;: false
+}
+</code></pre>
+<p>The <code>status</code> field returns <code>"healthy"</code> when MediaMTX is reachable, or <code>"degraded"</code> when MediaMTX is down. The <code>mediamtx</code> field shows <code>"up"</code> or <code>"down"</code> explicitly.</p>
+<h4 id="get-settings">Get Settings</h4>
+<pre><code class="language-http">GET /api/settings
+</code></pre>
+<p>Get all system settings including disk space and configuration.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;autoRecord&quot;: false,
+  &quot;disk&quot;: {
+    &quot;total_gb&quot;: 943.72,
+    &quot;used_gb&quot;: 326.46,
+    &quot;free_gb&quot;: 617.26,
+    &quot;percent_used&quot;: 34.6
+  },
+  &quot;settings&quot;: {
+    &quot;auto_cleanup_enabled&quot;: false,
+    &quot;cleanup_days&quot;: 30,
+    &quot;max_file_size_gb&quot;: 10,
+    &quot;min_free_space_gb&quot;: 10,
+    &quot;segment_duration&quot;: 600,
+    &quot;segmented_recording&quot;: false,
+    &quot;auto_reconnect&quot;: true,
+    &quot;max_reconnect_attempts&quot;: -1,
+    &quot;reconnect_delay&quot;: 5,
+    &quot;exponential_backoff&quot;: false,
+    &quot;max_backoff_delay&quot;: 60,
+    &quot;connection_timeout&quot;: 5000000,
+    &quot;enable_ffmpeg_reconnect&quot;: true,
+    &quot;repair_klv_timestamps&quot;: true,
+    &quot;rtsp_transport&quot;: &quot;tcp&quot;,
+    &quot;srt_buffer_enabled&quot;: true,
+    &quot;srt_max_buffer_seconds&quot;: 30,
+    &quot;srt_auto_reconnect&quot;: true,
+    &quot;srt_reconnect_delay&quot;: 2,
+    &quot;health_check_enabled&quot;: true,
+    &quot;stall_detection_enabled&quot;: true,
+    &quot;stall_threshold_seconds&quot;: 30,
+    &quot;standby_enabled&quot;: true,
+    &quot;standby_timeout_minutes&quot;: 60
+  }
+}
+</code></pre>
+<h4 id="get-auto-record-status">Get Auto-Record Status</h4>
+<pre><code class="language-http">GET /api/auto-record-status
+</code></pre>
+<p>Check if auto-record is enabled globally.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;enabled&quot;: false
+}
+</code></pre>
+<h4 id="toggle-auto-record">Toggle Auto-Record</h4>
+<pre><code class="language-http">POST /api/auto-record-toggle
+Content-Type: application/json
+
+{
+  &quot;enabled&quot;: true
+}
+</code></pre>
+<p>Enable or disable auto-record globally. When enabled, all new streams automatically start recording.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;success&quot;: true,
+  &quot;enabled&quot;: true,
+  &quot;message&quot;: &quot;Auto-record enabled&quot;
+}
+</code></pre>
+<h4 id="post-processing-status">Post-Processing Status</h4>
+<pre><code class="language-http">GET /api/post-processing/status
+</code></pre>
+<p>Get status of background post-processing tasks.</p>
+<p><strong>Response:</strong></p>
+<pre><code class="language-json">{
+  &quot;queue&quot;: [
+    {
+      &quot;file&quot;: &quot;recording.mov&quot;,
+      &quot;status&quot;: &quot;processing&quot;,
+      &quot;progress&quot;: 45,
+      &quot;startTime&quot;: 1732220400.5
+    }
+  ]
+}
+</code></pre>
+<h3 id="websocket-events">WebSocket Events</h3>
+<p>Connect to <code>ws://localhost:3000/socket.io/</code> for real-time updates.</p>
+<p><strong>Events emitted:</strong></p>
+<ul>
+<li>
+<p><code>stream_created</code> - New stream path created
+  <code>json
+  {"name": "drone1"}</code></p>
+</li>
+<li>
+<p><code>stream_deleted</code> - Stream path deleted
+  <code>json
+  {"name": "drone1"}</code></p>
+</li>
+<li>
+<p><code>recording_started</code> - Recording started for stream
+  <code>json
+  {"name": "drone1", "outputFile": "/opt/app/streams/drone1/recording.mov"}</code></p>
+</li>
+<li>
+<p><code>recording_stopped</code> - Recording stopped for stream
+  <code>json
+  {"name": "drone1", "duration": 120.5, "outputFile": "/opt/app/streams/drone1/recording.mov"}</code></p>
+</li>
+<li>
+<p><code>pull_stream_started</code> - Pull stream connected
+  <code>json
+  {"name": "camera1", "sourceUrl": "rtsp://192.168.1.100:554/stream"}</code></p>
+</li>
+<li>
+<p><code>pull_stream_stopped</code> - Pull stream disconnected
+  <code>json
+  {"name": "camera1"}</code></p>
+</li>
+<li>
+<p><code>pull_stream_reconnected</code> - Pull stream auto-reconnected after failure
+  <code>json
+  {"name": "camera1", "retryCount": 3}</code></p>
+</li>
+<li>
+<p><code>transcode_complete</code> - Transcode operation finished
+  <code>json
+  {
+    "success": true,
+    "inputFile": "/opt/app/streams/drone1/recording.mov",
+    "outputFile": "/opt/app/streams/drone1/recording.ts",
+    "option": 4
+  }</code></p>
+</li>
+<li>
+<p><code>test_complete</code> - Test pattern finished
+  <code>json
+  {"testId": "srt_1732220400_1234", "streamName": "test-input"}</code></p>
+</li>
+<li>
+<p><code>stream_standby_update</code> - Stream standby state changed
+  <code>json
+  {
+    "streams": [
+      {"name": "drone1", "status": "standby", "disconnect_time": "2026-01-20T14:30:00Z"},
+      {"name": "drone2", "status": "active", "last_seen": "2026-01-20T14:35:00Z"}
+    ]
+  }</code></p>
+</li>
+<li>
+<p><code>abr_status</code> - ABR transcoding state changed
+  <code>json
+  {"stream": "drone1", "active": true}</code></p>
+</li>
+<li>
+<p><code>pull_stream</code> - Pull stream status update
+  <code>json
+  {"name": "camera1", "active": true, "sourceUrl": "rtsp://..."}</code></p>
+</li>
+<li>
+<p><code>stream_stopped</code> - Stream explicitly stopped
+  <code>json
+  {"name": "drone1"}</code></p>
+</li>
+<li>
+<p><code>codec_detecting</code> - Codec detection started for a recording
+  <code>json
+  {"stream": "drone1", "file": "recording.mov"}</code></p>
+</li>
+</ul>
+<h2 id="configuration_1">Configuration</h2>
+<h3 id="environment-variables">Environment Variables</h3>
+<p>Edit <code>docker-compose.yml</code> environment variables:</p>
+<pre><code class="language-yaml">environment:
+  - PORT=3000                    # Flask web UI port
+  - MEDIAMTX_API_URL=http://localhost:8889  # MediaMTX API endpoint
+  - MEDIAMTX_RTSP_URL=rtsp://127.0.0.1:8554  # RTSP source for ABR FFmpeg (use 127.0.0.1, not localhost)
+  - MEDIAMTX_HLS_URL=http://127.0.0.1:8888   # Upstream HLS address for CORS proxy
+  - STREAMS_DIR=/opt/app/streams # Recording storage path
+  - DATA_DIR=/opt/app/data       # Application data directory
+  - LOGS_DIR=/opt/app/logs       # Log directory (app logs, FFmpeg logs)
+  - HLS_OUTPUT_DIR=/opt/app/hls  # ABR HLS segments/playlists directory
+  - FFMPEG_LOG_DIR=/opt/app/logs/ffmpeg  # FFmpeg stderr log directory
+  - ACTIVE_CERTS_DIR=/opt/app/certs  # TLS certificate directory
+  - ADMIN_USERNAME=admin         # Login username
+  - ADMIN_PASSWORD=changeme      # Login password (CHANGE THIS!)
+  # The web UI is always HTTPS
+  # - SECRET_KEY=your-secret     # Flask session secret (auto-generated if omitted)
+  - ENABLE_GPU_ENCODING=1        # Optional: Enable NVIDIA GPU encoding
+  # - AUTO_GENERATE_CERTS=true   # Optional: auto-generate self-signed TLS certs on startup
+  # - HLS_LOW_LATENCY_MODE=true  # Optional: enable low-latency HLS (shorter segments)
+  # - CORS_ORIGINS=https://dashboard.example.com  # Other web sites that may use the API from a browser
+  # - HLS_CONVERT_MAX=4          # How many FEED_hls conversions may run at once
+</code></pre>
+<p><strong>Security Note - CORS Configuration:</strong></p>
+<p>By default, no other web site may use the API or the live updates from a visitor's browser, or show the pages in a frame. If you have another web page that needs to, list it:</p>
+<pre><code class="language-yaml">environment:
+  - CORS_ORIGINS=https://dashboard.example.com,https://other.example.com
+</code></pre>
+<p>Public video is not affected: <code>/hls/</code> and <code>/api/hls/proxy/</code> can be embedded anywhere. <code>CORS_ORIGINS=*</code> allows every web site and is not recommended.</p>
+<h3 id="ports">Ports</h3>
+<p>The following ports are exposed by the container:
+- <strong>3000</strong>: Flask Web UI and REST API (login required)
+- <strong>8554</strong>: RTSP server (TCP/UDP)
+- <strong>8555</strong>: RTSPS server (TLS encrypted)
+- <strong>8890</strong>: SRT server (UDP)
+- <strong>8888</strong>: HLS server (MediaMTX native)
+- <strong>8889</strong>: MediaMTX API (bound to localhost only for security)</p>
+<h3 id="windows-firewall-configuration-docker">Windows Firewall Configuration (Docker)</h3>
+<p>When running under Docker Desktop on Windows, the container processes are isolated inside a Linux VM. Windows Firewall sees traffic arriving from that VM on the host's network interfaces, so the ports must be explicitly opened before external devices (ATAK tablets, cameras, other computers) can reach the RTSP and SRT servers.</p>
+<h4 id="open-ports-via-powershell-run-as-administrator">Open Ports via PowerShell (Run as Administrator)</h4>
+<pre><code class="language-powershell"># RTSP TCP (port 8554)
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer RTSP TCP&quot; `
+    -Direction Inbound -Protocol TCP -LocalPort 8554 `
+    -Action Allow -Profile Any
+
+# RTSP UDP (port 8554) — required for UDP transport
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer RTSP UDP&quot; `
+    -Direction Inbound -Protocol UDP -LocalPort 8554 `
+    -Action Allow -Profile Any
+
+# RTSPS TCP (port 8555) — TLS-encrypted RTSP
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer RTSPS TCP&quot; `
+    -Direction Inbound -Protocol TCP -LocalPort 8555 `
+    -Action Allow -Profile Any
+
+# SRT UDP (port 8890)
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer SRT UDP&quot; `
+    -Direction Inbound -Protocol UDP -LocalPort 8890 `
+    -Action Allow -Profile Any
+
+# HLS HTTP (port 8888) — optional, only if clients connect directly to MediaMTX HLS
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer HLS HTTP&quot; `
+    -Direction Inbound -Protocol TCP -LocalPort 8888 `
+    -Action Allow -Profile Any
+
+# Web UI / REST API (port 3000)
+New-NetFirewallRule -DisplayName &quot;TAK Restreamer Web UI&quot; `
+    -Direction Inbound -Protocol TCP -LocalPort 3000 `
+    -Action Allow -Profile Any
+</code></pre>
+<h4 id="verify-the-rules-were-created">Verify the Rules Were Created</h4>
+<pre><code class="language-powershell">Get-NetFirewallRule -DisplayName &quot;TAK Restreamer*&quot; | Select-Object DisplayName, Enabled, Direction, Action
+</code></pre>
+<h4 id="remove-the-rules-if-needed">Remove the Rules (if needed)</h4>
+<pre><code class="language-powershell">Get-NetFirewallRule -DisplayName &quot;TAK Restreamer*&quot; | Remove-NetFirewallRule
+</code></pre>
+<h4 id="windows-firewall-via-gui">Windows Firewall via GUI</h4>
+<p>If you prefer the GUI:
+1. Open <strong>Windows Defender Firewall with Advanced Security</strong> (<code>wf.msc</code>)
+2. Click <strong>Inbound Rules → New Rule</strong>
+3. Select <strong>Port</strong>, click Next
+4. Enter the port number and select TCP or UDP as appropriate
+5. Select <strong>Allow the connection</strong>, apply to all profiles, and give it a name</p>
+<h4 id="notes">Notes</h4>
+<ul>
+<li><strong>Docker Desktop networking</strong>: Docker Desktop on Windows uses a virtual network adapter (<code>vEthernet (WSL)</code> or <code>vEthernet (Default Switch)</code>). Traffic from containers to the host arrives on this adapter, so the firewall rules above use <strong>Profile Any</strong> to cover all adapter types.</li>
+<li><strong>Port 8889</strong> (MediaMTX API) is intentionally excluded — it is bound to <code>localhost</code> inside the container only and should not be exposed externally.</li>
+<li>If your machine is on a <strong>domain network</strong>, Windows may apply Domain profile rules separately. You can scope the rules with <code>-Profile Domain,Private,Public</code> explicitly.</li>
+<li>After adding rules, confirm connectivity from another machine with:
+  ```bash
+  # Test RTSP reachability
+  ffplay rtsp://YOUR-WINDOWS-IP:8554/stream_name</li>
+</ul>
+<p># Test SRT reachability
+  ffplay "srt://YOUR-WINDOWS-IP:8890?streamid=read:stream_name"
+  ```</p>
+<h3 id="tls-certificates-rtsps">TLS Certificates (RTSPS)</h3>
+<p>RTSPS (RTSP over TLS) is available on port 8555 with flexible certificate management. Certificates can be managed through the <strong>web UI</strong>, the <strong>TLS API</strong>, or by placing files directly.</p>
+<p><strong>Certificate Management Options:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th>How</th>
+<th>Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Web UI</strong></td>
+<td>Settings → TLS/RTSPS Settings</td>
+<td>Upload, generate self-signed, or request Let's Encrypt</td>
+</tr>
+<tr>
+<td><strong>TLS API</strong></td>
+<td><code>POST /api/tls/self-signed</code>, <code>/api/tls/letsencrypt</code>, <code>/api/tls/upload</code></td>
+<td>Programmatic certificate management</td>
+</tr>
+<tr>
+<td><strong>File System</strong></td>
+<td>Place <code>server.crt</code> + <code>server.key</code> in <code>data/certs/</code></td>
+<td>Manual placement, container restart required</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Method 1: Upload via Web UI (Easiest)</strong>
+1. Navigate to Settings → TLS/RTSPS Settings
+2. Upload your certificate (.crt, .pem) and private key (.key, .pem) files
+3. Restart the container: <code>docker-compose restart</code></p>
+<p><strong>Method 2: Place Files Directly</strong>
+1. Place your certificate and key in <code>./data/certs/</code>:
+   - <code>data/certs/server.crt</code> - Your TLS certificate
+   - <code>data/certs/server.key</code> - Your private key
+2. Restart the container: <code>docker-compose restart</code></p>
+<p><strong>Supported Certificate Sources:</strong>
+- <strong>Let's Encrypt</strong> (recommended - free, automated, trusted)
+- <strong>Internal Certificate Authority</strong> (for private networks)
+- <strong>Commercial CA</strong> (DigiCert, Sectigo, GlobalSign, etc.)
+- Self-signed certificates (testing/development only)</p>
+<p><strong>How It Works:</strong>
+1. Container checks <code>./data/certs/</code> for <code>server.crt</code> and <code>server.key</code> at startup
+2. If custom certificates are found, they are used
+3. If not found, falls back to auto-generated self-signed certificate (1-year validity)
+4. Certificates are automatically set with proper permissions (600 for private key)
+5. Web UI displays current certificate status, issuer, and expiration date</p>
+<p><strong>Generate Self-Signed Certificate (Testing Only):</strong></p>
+<p>If you need a self-signed certificate for testing:</p>
+<p><em>Via Web UI:</em>
+- Use the "Generate Self-Signed Certificate" button in Settings
+- Creates 10-year RSA-4096 certificate</p>
+<p><em>Via Command Line:</em></p>
+<pre><code class="language-bash">openssl req -x509 -newkey rsa:4096 -keyout server.key \
+  -out server.crt -days 3650 -nodes \
+  -subj &quot;/C=US/ST=State/L=City/O=Organization/CN=your-domain.com&quot;
+</code></pre>
+<p><strong>⚠️ Security Warning:</strong>
+Self-signed certificates will trigger security warnings in RTSP clients and browsers. Certificates are generated with a Subject Alternative Name (SAN) matching the common name you provide — this is required by Chrome and modern ATAK builds, which reject certs that only have a CN. For production deployments, use a certificate from a trusted Certificate Authority.</p>
+<h3 id="lets-encrypt-certificates-recommended-for-production">Let's Encrypt Certificates (Recommended for Production)</h3>
+<p>Let's Encrypt provides free, automated, and trusted SSL/TLS certificates. This is the <strong>recommended approach</strong> for production deployments.</p>
+<p><strong>Requirements:</strong>
+- A public domain name (e.g., <code>media.example.com</code>)
+- Port 80 accessible from the internet (for HTTP-01 challenge) — this means adding <code>- "80:80"</code> to <code>docker-compose.yml</code> and opening port 80 at your firewall
+- OR DNS API access (for DNS-01 challenge — works behind NAT, no port 80 needed)</p>
+<p><strong>Quick Setup (Automated Script):</strong></p>
+<p>We provide a helper script that automates the entire process:</p>
+<pre><code class="language-bash"># Make script executable
+chmod +x scripts/setup-letsencrypt.sh
+
+# Run the setup script
+sudo ./scripts/setup-letsencrypt.sh
+</code></pre>
+<p>The script will:
+1. Check for certbot installation
+2. Guide you through obtaining a certificate
+3. Copy certificates to the correct location
+4. Set proper permissions
+5. Restart the container
+6. Create an automatic renewal script</p>
+<p><strong>Manual Setup Methods:</strong></p>
+<p><strong>Method 1: Certbot (Standalone Mode)</strong></p>
+<p>This method temporarily stops the container to obtain certificates.</p>
+<ol>
+<li><strong>Install Certbot:</strong></li>
+</ol>
+<pre><code class="language-bash"># Ubuntu/Debian
+sudo apt-get update
+sudo apt-get install certbot
+
+# CentOS/RHEL
+sudo yum install certbot
+
+# macOS
+brew install certbot
+</code></pre>
+<ol start="2">
+<li><strong>Stop the container (port 80 needed for verification):</strong></li>
+</ol>
+<pre><code class="language-bash">docker-compose down
+</code></pre>
+<ol start="3">
+<li><strong>Obtain certificate:</strong></li>
+</ol>
+<pre><code class="language-bash">sudo certbot certonly --standalone \
+  -d your-domain.com \
+  --email your-email@example.com \
+  --agree-tos \
+  --non-interactive
+</code></pre>
+<ol start="4">
+<li><strong>Copy certificates to your project:</strong></li>
+</ol>
+<pre><code class="language-bash">sudo cp /etc/letsencrypt/live/your-domain.com/fullchain.pem ./data/certs/server.crt
+sudo cp /etc/letsencrypt/live/your-domain.com/privkey.pem ./data/certs/server.key
+sudo chown $USER:$USER ./data/certs/server.*
+chmod 644 ./data/certs/server.crt
+chmod 600 ./data/certs/server.key
+</code></pre>
+<ol start="5">
+<li><strong>Restart container:</strong></li>
+</ol>
+<pre><code class="language-bash">docker-compose up -d
+</code></pre>
+<ol start="6">
+<li><strong>Set up automatic renewal:</strong></li>
+</ol>
+<pre><code class="language-bash"># Create renewal script
+sudo tee /usr/local/bin/renew-media-certs.sh &gt; /dev/null &lt;&lt; 'EOF'
+#!/bin/bash
+certbot renew --quiet
+if [ $? -eq 0 ]; then
+    cp /etc/letsencrypt/live/your-domain.com/fullchain.pem /path/to/project/data/certs/server.crt
+    cp /etc/letsencrypt/live/your-domain.com/privkey.pem /path/to/project/data/certs/server.key
+    chmod 644 /path/to/project/data/certs/server.crt
+    chmod 600 /path/to/project/data/certs/server.key
+    cd /path/to/project &amp;&amp; docker-compose restart
+fi
+EOF
+
+sudo chmod +x /usr/local/bin/renew-media-certs.sh
+
+# Add to crontab (runs daily, renews if needed)
+sudo crontab -e
+# Add this line:
+0 2 * * * /usr/local/bin/renew-media-certs.sh
+</code></pre>
+<p><strong>Method 2: Certbot with Webroot (Container Running)</strong></p>
+<p>This method works while the container is running if you expose port 80.</p>
+<ol>
+<li><strong>Update docker-compose.yml to expose port 80:</strong></li>
+</ol>
+<pre><code class="language-yaml">services:
+  media:
+    ports:
+      - &quot;80:80&quot;      # Add this line
+      - &quot;3000:3000&quot;
+      - &quot;8554:8554&quot;
+      # ... rest of ports
+</code></pre>
+<ol start="2">
+<li><strong>Create webroot directory:</strong></li>
+</ol>
+<pre><code class="language-bash">mkdir -p ./data/certbot-webroot
+</code></pre>
+<ol start="3">
+<li><strong>Obtain certificate:</strong></li>
+</ol>
+<pre><code class="language-bash">sudo certbot certonly --webroot \
+  -w ./data/certbot-webroot \
+  -d your-domain.com \
+  --email your-email@example.com \
+  --agree-tos
+</code></pre>
+<ol start="4">
+<li><strong>Copy certificates (same as Method 1 step 4)</strong></li>
+</ol>
+<p><strong>Method 3: DNS Challenge (No Ports Required)</strong></p>
+<p>Best for servers behind NAT/firewall or when ports 80/443 are unavailable.</p>
+<ol>
+<li><strong>Install Certbot with DNS plugin:</strong></li>
+</ol>
+<pre><code class="language-bash"># Cloudflare example
+sudo apt-get install python3-certbot-dns-cloudflare
+
+# Other providers:
+# python3-certbot-dns-route53 (AWS Route53)
+# python3-certbot-dns-google (Google Cloud DNS)
+# python3-certbot-dns-digitalocean
+</code></pre>
+<ol start="2">
+<li><strong>Create credentials file:</strong></li>
+</ol>
+<pre><code class="language-bash"># For Cloudflare
+mkdir -p ~/.secrets/certbot
+tee ~/.secrets/certbot/cloudflare.ini &gt; /dev/null &lt;&lt; EOF
+dns_cloudflare_api_token = your-api-token-here
+EOF
+chmod 600 ~/.secrets/certbot/cloudflare.ini
+</code></pre>
+<ol start="3">
+<li><strong>Obtain certificate:</strong></li>
+</ol>
+<pre><code class="language-bash">sudo certbot certonly --dns-cloudflare \
+  --dns-cloudflare-credentials ~/.secrets/certbot/cloudflare.ini \
+  -d your-domain.com \
+  -d *.your-domain.com \
+  --email your-email@example.com \
+  --agree-tos
+</code></pre>
+<ol start="4">
+<li><strong>Copy certificates (same as Method 1 step 4)</strong></li>
+</ol>
+<p><strong>Method 4: Docker Certbot (Fully Containerized)</strong></p>
+<p>Manage certificates entirely within Docker.</p>
+<ol>
+<li><strong>Create docker-compose override:</strong></li>
+</ol>
+<p>Create <code>docker-compose.override.yml</code>:</p>
+<pre><code class="language-yaml">version: '3.8'
+
+services:
+  certbot:
+    image: certbot/certbot:latest
+    volumes:
+      - ./data/certbot/conf:/etc/letsencrypt
+      - ./data/certbot/www:/var/www/certbot
+    entrypoint: &quot;/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h &amp; wait $${!}; done;'&quot;
+
+  media:
+    volumes:
+      - ./data/certbot/conf/live/your-domain.com/fullchain.pem:/opt/app/external-certs/server.crt:ro
+      - ./data/certbot/conf/live/your-domain.com/privkey.pem:/opt/app/external-certs/server.key:ro
+</code></pre>
+<ol start="2">
+<li><strong>Obtain initial certificate:</strong></li>
+</ol>
+<pre><code class="language-bash">docker-compose run --rm certbot certonly --standalone \
+  -d your-domain.com \
+  --email your-email@example.com \
+  --agree-tos \
+  --non-interactive
+</code></pre>
+<ol start="3">
+<li><strong>Start services:</strong></li>
+</ol>
+<pre><code class="language-bash">docker-compose up -d
+</code></pre>
+<p><strong>Verifying Let's Encrypt Certificates:</strong></p>
+<p>After installation, verify in the Web UI:
+1. Go to Settings → TLS/RTSPS Settings
+2. Check certificate status shows:
+   - ✓ Custom certificates installed
+   - Issuer: Let's Encrypt Authority X3 (or similar)
+   - Subject: your-domain.com
+   - Expires: (90 days from issuance)</p>
+<p><strong>Testing RTSPS with Let's Encrypt:</strong></p>
+<pre><code class="language-bash"># Should work without certificate warnings
+ffplay rtsps://your-domain.com:8555/mystream
+
+# VLC - no security warnings
+vlc rtsps://your-domain.com:8555/mystream
+</code></pre>
+<p><strong>Important Notes:</strong>
+-  Let's Encrypt certificates expire every <strong>90 days</strong> - automation is critical
+- Let's Encrypt will email you before expiration
+- Certificates work for both RTSPS and HTTPS (if using reverse proxy)
+- Must have a valid public domain name (no IP addresses)
+- Rate limits: 50 certificates per registered domain per week</p>
+<h3 id="https-for-web-ui">HTTPS for Web UI</h3>
+<p>The web interface is HTTPS-only on port 3000, with a self-signed certificate made on first start. Plain <code>http://</code> requests are redirected and never served a page. To put it behind a reverse proxy with a trusted certificate:</p>
+<p><strong>Option 1: Nginx Reverse Proxy (Recommended)</strong></p>
+<ol>
+<li><strong>Install Nginx:</strong></li>
+</ol>
+<pre><code class="language-bash"># Ubuntu/Debian
+sudo apt-get install nginx
+
+# Windows - download from nginx.org
+</code></pre>
+<ol start="2">
+<li><strong>Configure Nginx with SSL:</strong></li>
+</ol>
+<p>Create <code>/etc/nginx/sites-available/tak-video-restreamer</code> (Linux) or <code>nginx.conf</code> (Windows):</p>
+<pre><code class="language-nginx">server {
+    listen 443 ssl http2;
+    server_name your-domain.com;
+
+    # SSL Certificate (same ones used for RTSPS)
+    ssl_certificate /path/to/server.crt;
+    ssl_certificate_key /path/to/server.key;
+
+    # Modern SSL configuration
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+
+    # Proxy to Flask
+    location / {
+        proxy_pass https://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_cache_bypass $http_upgrade;
+    }
+
+    # WebSocket support
+    location /socket.io/ {
+        proxy_pass https://localhost:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection &quot;upgrade&quot;;
+        proxy_set_header Host $host;
+    }
+}
+
+# Redirect HTTP to HTTPS
+server {
+    listen 80;
+    server_name your-domain.com;
+    return 301 https://$server_name$request_uri;
+}
+</code></pre>
+<ol start="3">
+<li><strong>Enable and restart Nginx:</strong></li>
+</ol>
+<pre><code class="language-bash"># Linux
+sudo ln -s /etc/nginx/sites-available/tak-video-restreamer /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl restart nginx
+
+# Windows
+nginx -t
+nginx -s reload
+</code></pre>
+<ol start="4">
+<li><strong>Access via HTTPS:</strong></li>
+</ol>
+<pre><code>https://your-domain.com
+</code></pre>
+<p><strong>Option 2: Caddy (Automatic HTTPS)</strong></p>
+<p>Caddy automatically obtains and renews Let's Encrypt certificates.</p>
+<ol>
+<li><strong>Install Caddy:</strong></li>
+</ol>
+<pre><code class="language-bash"># Linux
+sudo apt install -y debian-keyring debian-archive-keyring apt-transport-https
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | sudo gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | sudo tee /etc/apt/sources.list.d/caddy-stable.list
+sudo apt update
+sudo apt install caddy
+</code></pre>
+<ol start="2">
+<li><strong>Create Caddyfile:</strong></li>
+</ol>
+<p><code>/etc/caddy/Caddyfile</code>:</p>
+<pre><code>your-domain.com {
+    reverse_proxy localhost:3000
+}
+</code></pre>
+<ol start="3">
+<li><strong>Start Caddy:</strong></li>
+</ol>
+<pre><code class="language-bash">sudo systemctl start caddy
+sudo systemctl enable caddy
+</code></pre>
+<p>Caddy automatically obtains a trusted Let's Encrypt certificate and handles renewals!</p>
+<p><strong>Option 3: Traefik (Docker-native)</strong></p>
+<p>If running in Docker, Traefik integrates seamlessly.</p>
+<p>Update <code>docker-compose.yml</code>:</p>
+<pre><code class="language-yaml">version: '3.8'
+
+services:
+  traefik:
+    image: traefik:v2.10
+    container_name: traefik
+    command:
+      - &quot;--providers.docker=true&quot;
+      - &quot;--entrypoints.web.address=:80&quot;
+      - &quot;--entrypoints.websecure.address=:443&quot;
+      - &quot;--certificatesresolvers.letsencrypt.acme.email=your-email@example.com&quot;
+      - &quot;--certificatesresolvers.letsencrypt.acme.storage=/acme.json&quot;
+      - &quot;--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web&quot;
+    ports:
+      - &quot;80:80&quot;
+      - &quot;443:443&quot;
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik-acme.json:/acme.json
+    restart: unless-stopped
+
+  media:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tak-video-restreamer
+    labels:
+      - &quot;traefik.enable=true&quot;
+      - &quot;traefik.http.routers.media.rule=Host(`your-domain.com`)&quot;
+      - &quot;traefik.http.routers.media.entrypoints=websecure&quot;
+      - &quot;traefik.http.routers.media.tls.certresolver=letsencrypt&quot;
+      - &quot;traefik.http.services.media.loadbalancer.server.port=3000&quot;
+    # Remove port 3000 exposure (Traefik handles it)
+    ports:
+      - &quot;8554:8554&quot;
+      - &quot;8555:8555&quot;
+      - &quot;8890:8890/udp&quot;
+      - &quot;8888:8888&quot;
+    # ... rest of your config
+</code></pre>
+<p><strong>Security Best Practices:</strong></p>
+<ul>
+<li>✅ Use certificates from trusted CA (Let's Encrypt, commercial CA)</li>
+<li>✅ Enable HTTP to HTTPS redirect (force SSL)</li>
+<li>✅ Use modern TLS protocols (TLSv1.2, TLSv1.3)</li>
+<li>✅ Enable HSTS headers for browsers</li>
+<li>✅ Set up automatic certificate renewal</li>
+<li>⚠️ Don't expose port 3000 directly if using reverse proxy</li>
+<li>⚠️ Keep reverse proxy and certificates up to date</li>
+</ul>
+<hr />
+<h2 id="file-structure">File Structure</h2>
+<pre><code>├── main.py                 # Flask application entry point
+├── requirements.txt        # Python dependencies
+├── Dockerfile             # Production container image (with certbot, HEALTHCHECK)
+├── docker-compose.yml     # Container orchestration config
+├── mediaMTX.yml          # MediaMTX streaming server config
+├── app/                  # Modular Flask application
+│   ├── __init__.py       # App factory, blueprint registration, auth middleware
+│   ├── config.py         # Configuration management &amp; settings schema
+│   ├── state.py          # Application state management
+│   ├── api/              # REST API blueprints
+│   │   ├── health.py     # Health check endpoints
+│   │   ├── streams.py    # Stream management &amp; standby
+│   │   ├── recordings.py # Recording operations
+│   │   ├── settings.py   # Settings, SRT, ABR, and certificate APIs
+│   │   ├── utils.py      # Utility operations (transcode, KLV)
+│   │   ├── test.py       # Test pattern generation
+│   │   ├── hls.py        # ABR HLS transcoding &amp; CORS proxy
+│   │   ├── auth_api.py   # Authentication, API keys, audit log
+│   │   └── tls_api.py    # TLS certificate management
+│   ├── auth.py           # Flask-Login setup, credentials, API key management
+│   ├── services/         # Business logic services
+│   │   ├── abr.py        # ABR HLS transcoding service
+│   │   ├── mediamtx.py   # MediaMTX API client
+│   │   ├── standby.py    # Stream standby manager
+│   │   └── tls.py        # TLS certificate operations
+│   ├── utils/            # Application utilities
+│   │   ├── codec_detection.py  # Video codec detection
+│   │   └── thumbnail.py        # Thumbnail generation
+│   └── websocket/        # WebSocket event handling
+│       ├── events.py     # Socket.IO event handlers
+│       └── broadcast.py  # Real-time event broadcasting
+├── shared/               # Shared libraries
+│   ├── klv.py           # MISB ST 0601.19 KLV parser
+│   └── srt_buffer.py    # SRT stream buffering
+├── utils/               # Standalone utilities
+│   ├── read_klv.py           # KLV reading utility
+│   ├── validate_stream.py    # KLV / TAK-compatibility preflight validator
+│   └── transcode_video.py    # Video transcoding script
+├── scripts/             # Automation scripts
+│   └── setup-letsencrypt.sh  # Let's Encrypt setup helper
+├── web/static/          # Web UI files
+│   ├── index.html       # Main dashboard
+│   ├── recordings.html  # Recordings management
+│   ├── settings.html    # Settings (auth, TLS, ABR, standby, API keys, audit)
+│   ├── utils.html       # Utilities page
+│   ├── test_video_input.html  # Test pattern generator
+│   ├── videowall.html   # Multi-stream video wall
+│   ├── login.html       # Login page
+│   ├── client.js        # WebSocket client and UI logic
+│   ├── styles.css       # Dark theme styling
+│   ├── socket.io.min.js # Socket.IO 4.7.5 (self-hosted for offline use)
+│   └── hls.min.js       # HLS.js 1.5.17 (self-hosted for offline use)
+├── data/                # Runtime data (Docker volumes)
+│   ├── streams/         # Recorded video files
+│   ├── hls/             # ABR HLS segments and playlists
+│   ├── logs/            # Application logs and audit log
+│   └── certs/           # TLS certificates (server.crt, server.key)
+</code></pre>
+<hr />
+<h2 id="testing">Testing</h2>
+<h3 id="running-tests">Running Tests</h3>
+<p>The project includes a comprehensive test suite with 69 tests covering all API endpoints and web interfaces.</p>
+<pre><code class="language-bash"># Run all tests with verbose output
+python test_app.py
+
+# Run tests with pytest directly
+pytest test_app.py -v
+
+# Run specific test class
+python test_app.py -k TestHealthEndpoint
+
+# Run specific test
+python test_app.py -k test_health_endpoint_exists
+
+# Run with coverage report
+pytest test_app.py --cov=app --cov-report=html
+</code></pre>
+<h3 id="test-coverage">Test Coverage</h3>
+<p>The test suite (<code>test_app.py</code>) includes:</p>
+<p><strong>Health &amp; Status</strong> (7 tests)
+- Health endpoint validation
+- JSON response structure
+- Status fields (activeRecordings, klvAvailable, srtBufferAvailable)
+- Timestamp verification</p>
+<p><strong>Stream Management</strong> (12 tests)
+- List streams endpoint
+- Create/delete pull streams
+- Stream validation
+- Complete pull stream workflow</p>
+<p><strong>Recording Control</strong> (5 tests)
+- Start/stop recording endpoints
+- Stream name validation
+- Recording workflow tests</p>
+<p><strong>Recordings Management</strong> (7 tests)
+- List recordings with filtering
+- Download recordings
+- Delete recordings
+- Recording metadata structure
+- Video file filtering (excludes .bin, .json)</p>
+<p><strong>Thumbnail Generation</strong> (5 tests)
+- Generate thumbnails for recordings
+- Retrieve thumbnail images
+- Content type validation
+- Error handling for missing files</p>
+<p><strong>Test Pattern Generator</strong> (9 tests)
+- SRT test pattern generation
+- RTSP test patterns (TCP/UDP)
+- RTSPS encrypted test patterns
+- Test status monitoring
+- Stop test patterns
+- Complete test workflow</p>
+<p><strong>Settings Management</strong> (6 tests)
+- Get/update settings
+- Auto-record configuration
+- Settings structure validation
+- HTTP method validation</p>
+<p><strong>Web Interface</strong> (7 tests)
+- Index page loading
+- Recordings page
+- Settings page
+- Utils page
+- Test pattern page
+- Static assets (CSS, JS)</p>
+<p><strong>Integration Tests</strong> (3 tests)
+- Multi-endpoint workflows
+- API interaction patterns
+- End-to-end scenarios</p>
+<p><strong>Error Handling</strong> (3 tests)
+- 404 for invalid endpoints
+- 405 for wrong HTTP methods
+- 400 for malformed requests</p>
+<p><strong>Utilities</strong> (5 tests)
+- Codec detection module
+- Thumbnail utilities
+- File validation
+- Video extension filtering</p>
+<h3 id="prerequisites">Prerequisites</h3>
+<p>Install pytest in your virtual environment:</p>
+<pre><code class="language-bash"># Activate virtual environment
+.\venv_media\Scripts\Activate.ps1  # Windows
+source venv_media/bin/activate      # Linux/Mac
+
+# Install pytest
+pip install pytest
+
+# Optional: Install coverage tools
+pip install pytest-cov
+</code></pre>
+<h3 id="test-notes">Test Notes</h3>
+<ul>
+<li>Test pattern generator tests may return 500 errors if FFmpeg is not available in the test environment</li>
+<li>Tests use Flask's test client for isolated endpoint testing</li>
+<li>No Docker container required for unit tests</li>
+<li>Integration tests verify multi-step workflows</li>
+<li>All tests use the same app configuration defined in <code>app/__init__.py</code></li>
+</ul>
+<hr />
+<h2 id="troubleshooting_1">Troubleshooting</h2>
+<p><strong>Container won't start:</strong></p>
+<pre><code class="language-bash">docker logs media-server
+</code></pre>
+<p><strong>Recording corruption:</strong>
+Enable re-encoding when starting recording via UI or API.</p>
+<p><strong>Port conflicts:</strong>
+Check ports 3000, 8554, 8890, 8888 are available.</p>
+<p><strong>ABR streams freeze after ~200-230 seconds:</strong>
+This was caused by a <code>subprocess.PIPE</code> deadlock — FFmpeg's stderr output fills the 64KB OS pipe buffer and <code>write()</code> blocks forever. The fix: redirect stderr to a log file instead of PIPE, and use <code>-loglevel warning</code> to suppress progress output. If you encounter this in a fork, ensure <code>stderr</code> is <strong>never</strong> set to <code>subprocess.PIPE</code> without actively reading from it (e.g. via <code>communicate()</code> or a reader thread).</p>
+<p><strong>ABR streams stall but FFmpeg process is still alive:</strong>
+Check the FFmpeg log at <code>data/logs/ffmpeg/{stream}.log</code>. Common causes:
+- RTSP source disconnected (publisher crashed/restarted)
+- FFmpeg entered D-state (uninterruptible sleep due to I/O hang) — the stall detector will orphan it and start a new process
+- Network timeout — streams auto-recover within <code>STALL_TIMEOUT</code> (30s)</p>
+<p><strong>HLS playback freezes in browser but server is fine:</strong>
+- Use the built-in player at <code>/hls/{stream}/player</code> which has full error recovery
+- Chrome desktop cannot play <code>.m3u8</code> natively — you need hls.js or a browser extension
+- Ensure your hls.js implementation includes <code>Hls.Events.ERROR</code> handling (see Embedding section above)</p>
+<p><strong>ABR environment variables:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MEDIAMTX_RTSP_URL</code></td>
+<td><code>rtsp://127.0.0.1:8554</code></td>
+<td>RTSP source URL for FFmpeg ABR transcoding</td>
+</tr>
+<tr>
+<td><code>MEDIAMTX_HLS_URL</code></td>
+<td><code>http://127.0.0.1:8888</code></td>
+<td>Upstream MediaMTX HLS for CORS proxy</td>
+</tr>
+<tr>
+<td><code>HLS_OUTPUT_DIR</code></td>
+<td><code>/opt/app/hls</code></td>
+<td>Directory for HLS segments/playlists</td>
+</tr>
+<tr>
+<td><code>HLS_SEGMENT_DURATION</code></td>
+<td><code>2</code></td>
+<td>Segment duration in seconds</td>
+</tr>
+<tr>
+<td><code>HLS_LIST_SIZE</code></td>
+<td><code>10</code></td>
+<td>Number of segments in playlist</td>
+</tr>
+<tr>
+<td><code>HLS_LOW_LATENCY_MODE</code></td>
+<td><code>false</code></td>
+<td>Enable low-latency HLS (shorter segments, faster start)</td>
+</tr>
+<tr>
+<td><code>FFMPEG_LOG_DIR</code></td>
+<td><code>$LOGS_DIR/ffmpeg</code></td>
+<td>FFmpeg stderr log directory</td>
+</tr>
+<tr>
+<td><code>LOGS_DIR</code></td>
+<td><code>/opt/app/logs</code></td>
+<td>Application log directory</td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>Note:</strong> Use <code>127.0.0.1</code> rather than <code>localhost</code> for <code>MEDIAMTX_RTSP_URL</code> and <code>MEDIAMTX_HLS_URL</code>. On Windows, <code>localhost</code> may resolve to <code>::1</code> (IPv6) first, and if MediaMTX only binds IPv4, FFmpeg will hang waiting for the connection.</p>
+</blockquote>
+<hr />
+<h2 id="known-issues">Known Issues</h2>
+<h3 id="docker--srt-reliability">Docker + SRT Reliability</h3>
+<p>SRT streams published through Docker may experience intermittent drops or reconnection issues. This is caused by Docker's userland NAT proxy (<code>docker-proxy</code>) handling UDP traffic:</p>
+<ul>
+<li>Docker's port forwarding for UDP (<code>8890:8890/udp</code>) adds a NAT layer that can introduce packet loss and timing jitter</li>
+<li>SRT's built-in error correction (ARQ) relies on precise round-trip timing — the extra hop can cause retransmission storms</li>
+<li>Under high bitrate or bursty traffic, the <code>docker-proxy</code> process can lag behind, causing SRT receiver buffer underruns</li>
+</ul>
+<p><strong>Workarounds:</strong></p>
+<ol>
+<li><strong>Run locally without Docker</strong> using <code>run-local.ps1</code> (Windows) or the manual setup (Linux/macOS) — this eliminates the NAT layer entirely and is the most reliable option for SRT</li>
+<li><strong>Use <code>network_mode: host</code></strong> in <code>docker-compose.yml</code> (Linux only) — binds container ports directly to the host network stack, bypassing Docker's NAT:
+   <code>yaml
+   services:
+     media:
+       network_mode: host
+       # Remove the 'ports:' section when using host networking</code></li>
+<li><strong>Increase SRT buffers</strong> — in <code>mediaMTX.yml</code>, increase <code>writeQueueSize</code> (default 512) and consider tuning <code>readTimeout</code> / <code>writeTimeout</code></li>
+</ol>
+<p><strong>Symptoms to watch for:</strong>
+- SRT publisher shows connected but MediaMTX logs <code>[SRT] [conn ...] closed</code> shortly after
+- HLS/RTSP viewers see the stream freeze and recover in bursts
+- <code>srt-live-transmit</code> reports high packet loss when publishing through Docker but not when connecting directly</p>
+<h3 id="abr-stall-detection-with-stale-playlists">ABR Stall Detection with Stale Playlists</h3>
+<p>If the server is restarted and old HLS segment files remain on disk from a previous run, the ABR stall detector could incorrectly flag the stream as stalled (the playlist mtime predates the new FFmpeg process). This has been fixed — the stall detector now ignores playlist files older than the current FFmpeg process start time.</p>
+<h3 id="ipv6-resolution-on-windows">IPv6 Resolution on Windows</h3>
+<p>On Windows, <code>localhost</code> may resolve to <code>::1</code> (IPv6) before <code>127.0.0.1</code> (IPv4). If MediaMTX binds on <code>0.0.0.0</code> (IPv4 only), connections from FFmpeg or internal HTTP clients will hang indefinitely. All internal defaults now use <code>127.0.0.1</code> explicitly. If you override <code>MEDIAMTX_API_URL</code>, <code>MEDIAMTX_RTSP_URL</code>, or <code>MEDIAMTX_HLS_URL</code>, use <code>127.0.0.1</code> instead of <code>localhost</code>.</p>
+<h2 id="license">License</h2>
+<p>This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.</p>
+<p>This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/</p>
+</body></html>

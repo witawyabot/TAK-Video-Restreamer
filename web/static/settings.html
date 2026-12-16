@@ -1,0 +1,1422 @@
+<!--
+This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Settings - Video Restreamer</title>
+    <!-- Shared UMT visual language (vendored; see umt-shared.README.md).
+         Must load before styles.css, which layers this app on top of it. -->
+    <link rel="stylesheet" href="/static/umt-shared.css">
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+    <div class="container">
+        <!-- ═══ APP CHROME — REMOVE WHEN THIS BECOMES A UMT MODULE ═══
+             UMT sub-apps render in an iframe under the shell's ribbon, which
+             supplies the branding and the nav. This masthead is what makes the
+             app standalone; under the shell it would be dropped and <main>
+             promoted. Matching marker in styles.css. -->
+        <header>
+            <div class="header-content">
+                <div class="header-title">
+                    <a href="/" class="header-brand">
+                        <img src="/static/tak_video_restreamer_logo.png" alt="TAK Video Restreamer Logo" class="header-logo">
+                        <div>
+                            <h1>TAK Video Restreamer</h1>
+                        </div>
+                    </a>
+                </div>
+                <nav class="header-nav">
+                    <a href="/" class="nav-link">Live Feeds</a>
+                    <a href="/videowall" class="nav-link">Video Wall</a>
+                    <a href="/cot" class="nav-link">CoT</a>
+                    <a href="/recordings" class="nav-link">Recordings</a>
+                    <a href="/settings" class="nav-link active">Settings</a>
+                    <a href="#" class="nav-link" id="logout-link" style="color: var(--accent-danger);">Log out</a>
+                </nav>
+            </div>
+        </header>
+
+        <main class="main-layout">
+            <!-- Multicast / UDP ingest feeds -->
+            <section class="card" id="feeds">
+                <h2>Video Feeds</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    The video feeds this computer listens for (multicast or UDP). Give each one a name, the
+                    address and port it is sent to, and the network connection it arrives on.
+                    Changes take effect right away and are remembered.
+                </p>
+                <div id="feeds-list"></div>
+                <div style="display: flex; gap: 0.5rem; margin-top: 1rem;">
+                    <button id="add-feed-btn" class="btn btn-secondary" style="flex: 1;">+ Add Feed</button>
+                    <button id="save-feeds-btn" class="btn btn-primary" style="flex: 1;">Save &amp; Apply Feeds</button>
+                </div>
+                <small id="feeds-note" style="display: block; margin-top: 0.75rem; color: var(--text-muted);"></small>
+            </section>
+
+            <!-- Everything below is for administrators: hidden until asked for -->
+            <section class="card">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap;">
+                    <div>
+                        <h2 style="margin: 0;">Advanced settings</h2>
+                        <small style="color: var(--text-muted);">Recording, reconnection, security, transcoding and diagnostics. Most people never need these.</small>
+                    </div>
+                    <button id="advanced-toggle" class="btn btn-secondary" aria-expanded="false" aria-controls="advanced-settings">Show advanced settings</button>
+                </div>
+                <div id="advanced-tools" style="display: none; margin-top: 1rem; gap: 0.5rem; flex-wrap: wrap;">
+                    <a href="/utils" class="btn btn-secondary">Video tools (convert recordings)</a>
+                    <a href="/test" class="btn btn-secondary">Send a test video</a>
+                </div>
+            </section>
+
+            <div id="advanced-settings" style="display: none;">
+
+            <!-- Recording Settings -->
+            <section class="card">
+                <h2>Recording Settings</h2>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-record-checkbox" class="setting-checkbox">
+                        Auto-record New Streams
+                    </label>
+                    <small>Automatically start recording when new inbound streams are detected</small>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="segmented-recording" class="setting-checkbox">
+                        Enable Segmented Recording
+                    </label>
+                    <small>Split recordings into segments to limit file size and improve recovery</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="segment-duration">Segment Duration (minutes)</label>
+                    <input type="number" id="segment-duration" min="1" max="60" value="10">
+                    <small>Length of each recording segment</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="max-file-size">Max File Size (GB)</label>
+                    <input type="number" id="max-file-size" min="1" max="100" value="10">
+                    <small>Stop recording when file reaches this size</small>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-cleanup" class="setting-checkbox">
+                        Auto Cleanup Old Recordings
+                    </label>
+                    <small>Automatically delete recordings older than specified days</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="cleanup-days">Keep Recordings For (days)</label>
+                    <input type="number" id="cleanup-days" min="1" max="365" value="30">
+                    <small>Recordings older than this will be automatically deleted</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="min-free-space">Minimum Free Space (GB)</label>
+                    <input type="number" id="min-free-space" min="1" max="1000" value="10">
+                    <small>Stop recording when free space drops below this threshold</small>
+                </div>
+            </section>
+
+            <!-- Stream Recovery Settings -->
+            <section class="card">
+                <h2>Stream Recovery Settings</h2>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="auto-reconnect" class="setting-checkbox">
+                        Auto Reconnect on Failure
+                    </label>
+                    <small>Automatically retry failed pull streams</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="reconnect-delay">Reconnect Delay (seconds)</label>
+                    <input type="number" id="reconnect-delay" min="1" max="60" value="5">
+                    <small>Wait time before retrying a failed pull stream connection</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="max-reconnect-attempts">Max Reconnect Attempts</label>
+                    <input type="number" id="max-reconnect-attempts" min="-1" max="100" value="-1">
+                    <small>-1 = unlimited retries</small>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="exponential-backoff" class="setting-checkbox">
+                        Exponential Backoff
+                    </label>
+                    <small>Increase delay between retries</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="max-backoff-delay">Max Backoff Delay (seconds)</label>
+                    <input type="number" id="max-backoff-delay" min="10" max="300" value="60">
+                </div>
+            </section>
+
+            <!-- Health Monitoring -->
+            <section class="card">
+                <h2>Health Monitoring</h2>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="health-check-enabled" class="setting-checkbox">
+                        Enable Health Checks
+                    </label>
+                    <small>Periodically verify stream and service health</small>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="stall-detection-enabled" class="setting-checkbox">
+                        Enable Stall Detection
+                    </label>
+                    <small>Detect when streams stop producing data</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="stall-threshold">Stall Threshold (seconds)</label>
+                    <input type="number" id="stall-threshold" min="5" max="300" value="30">
+                    <small>Mark a stream as stalled if no data is received for this duration</small>
+                </div>
+            </section>
+
+            <!-- Network Resilience -->
+            <section class="card">
+                <h2>Network Resilience</h2>
+                <div class="form-group">
+                    <label for="rtsp-transport">RTSP Transport</label>
+                    <select id="rtsp-transport">
+                        <option value="tcp">TCP (Reliable)</option>
+                        <option value="udp">UDP (Low Latency)</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="connection-timeout">Connection Timeout (seconds)</label>
+                    <input type="number" id="connection-timeout" min="1" max="30" value="5">
+                    <small>How long to wait for an RTSP/SRT connection before timing out</small>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="enable-ffmpeg-reconnect" class="setting-checkbox">
+                        Enable FFmpeg Auto-Reconnect
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="repair-klv-timestamps" class="setting-checkbox">
+                        Repair KLV Timestamps on Ingest
+                    </label>
+                    <small>Forces PTS=DTS on KLV/data tracks of pull streams. Some UAS encoders stamp KLV packets with the video's B-frame timestamps, which makes the metadata timeline run backwards and causes clients to drop KLV once the stream passes through RTSP. Harmless for well-formed streams — leave on unless a specific feed misbehaves.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="udp-max-payload-size">UDP Max Payload Size (bytes)</label>
+                    <input type="number" id="udp-max-payload-size" min="576" max="65535" step="1" value="1452">
+                    <small>Maximum UDP packet payload size for video streams (MTU). Standard Ethernet: 1472, VPN/tunnel: try 1200–1400, jumbo frames: up to 8972. Takes effect immediately.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="pull-stream-buffer-size">Pull Stream Buffer Size (MB)</label>
+                    <input type="number" id="pull-stream-buffer-size" min="1" max="100" step="1" value="10" readonly>
+                    <small>Buffer size for pull streams to handle packet loss. Current value shown (requires env var PULL_STREAM_BUFFER_SIZE and container restart to change)</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="pull-stream-max-delay">Pull Stream Max Delay (seconds)</label>
+                    <input type="number" id="pull-stream-max-delay" min="1" max="60" step="1" value="10" readonly>
+                    <small>Maximum buffering delay for pull streams. Current value shown (requires env var PULL_STREAM_MAX_DELAY and container restart to change)</small>
+                </div>
+                
+                <div style="padding: 0.75rem; background: var(--tint-accent); border-radius: 6px; border: 1px solid var(--accent-primary); margin-top: 1rem;">
+                    <strong style="color: var(--accent-primary);">ℹ️ Note:</strong>
+                    <p style="color: var(--text-secondary); margin: 0.5rem 0 0 0; font-size: 0.85em;">
+                        To change buffer settings, add to docker-compose.yml:<br>
+                        <code style="background: var(--surface-bg); padding: 0.25rem 0.5rem; border-radius: 4px; display: block; margin-top: 0.5rem; color: var(--text-primary); font-size: 0.8em;">
+environment:<br>
+&nbsp;&nbsp;- PULL_STREAM_BUFFER_SIZE=20971520  # 20MB<br>
+&nbsp;&nbsp;- PULL_STREAM_MAX_DELAY=15000000    # 15 sec
+                        </code>
+                        Then restart: <code style="background: var(--surface-bg); padding: 0.2rem 0.4rem; border-radius: 4px; color: var(--text-primary);">docker-compose up -d</code>
+                    </p>
+                </div>
+            </section>
+
+            <!-- TLS/RTSPS Settings - Disabled/Stubbed
+            <section class="card">
+                <h2>TLS/RTSPS Settings</h2>
+
+                <p style="color: var(--text-secondary); margin-bottom: 1rem;">NOTE: This feature is currlenty stubbed. TAK may or may not support this feature at this time.</p>
+
+                <p style="color: var(--text-secondary); margin-bottom: 1rem;">Manage TLS certificates for RTSPS (RTSP over TLS) on port 8555.</p>
+                
+                <div id="cert-status" style="padding: 1rem; background: var(--surface-bg); border-radius: 8px; margin-bottom: 1rem; border: 1px solid var(--border-color);">
+                    <strong style="color: var(--text-primary);">Current Certificate Status:</strong>
+                    <div id="cert-info" style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9em;">
+                        Loading...
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="cert-file">Upload Certificate (.crt, .pem)</label>
+                    <input type="file" id="cert-file" accept=".crt,.pem,.cer">
+                    <small>PEM-formatted certificate file</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="key-file">Upload Private Key (.key, .pem)</label>
+                    <input type="file" id="key-file" accept=".key,.pem">
+                    <small>PEM-formatted private key file (keep secure!)</small>
+                </div>
+
+                <button id="upload-cert-btn" class="btn btn-primary" style="width: 100%; margin-bottom: 1rem;">
+                    Upload Certificates
+                </button>
+
+                <button id="generate-self-signed-btn" class="btn btn-secondary" style="width: 100%; margin-bottom: 1rem;">
+                    Generate Self-Signed Certificate
+                </button>
+
+                <div style="padding: 1rem; background: var(--tint-warn); border-radius: 8px; border: 1px solid var(--accent-warning); margin-top: 1rem;">
+                    <strong style="color: var(--accent-warning);">⚠️ Security Note:</strong>
+                    <p style="color: var(--text-secondary); margin: 0.5rem 0 0 0; font-size: 0.9em;">
+                        After uploading certificates, restart the container for changes to take effect:<br>
+                        <code style="background: var(--surface-bg); padding: 0.2rem 0.5rem; border-radius: 4px; display: inline-block; margin-top: 0.5rem; color: var(--text-primary);">docker-compose restart</code>
+                    </p>
+                </div>
+            </section>
+            -->
+
+            <!-- ABR HLS Settings -->
+            <section class="card">
+                <h2>ABR HLS Transcoding</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    Configure adaptive bitrate renditions for HLS streaming. Each tier is a separate encode — more tiers = more CPU.
+                    Players automatically switch between tiers based on viewer bandwidth.
+                </p>
+
+                <!-- High Tier -->
+                <div style="padding: 0.75rem; background: var(--surface-bg); border-radius: 8px; margin-bottom: 1rem; border: 1px solid var(--border-color);">
+                    <h3 style="margin: 0 0 0.75rem 0; color: var(--accent-success); font-size: 1em;">▲ High Quality</h3>
+                    <div class="form-group" style="margin-bottom: 0.5rem;">
+                        <label for="abr-high-resolution">Resolution</label>
+                        <select id="abr-high-resolution"></select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0.5rem;">
+                        <label for="abr-high-bitrate">Video Bitrate</label>
+                        <select id="abr-high-bitrate"></select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="abr-high-audio">Audio Bitrate</label>
+                        <select id="abr-high-audio"></select>
+                    </div>
+                </div>
+
+                <!-- Medium Tier (optional) -->
+                <div style="padding: 0.75rem; background: var(--surface-bg); border-radius: 8px; margin-bottom: 1rem; border: 1px solid var(--border-color);">
+                    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;">
+                        <h3 style="margin: 0; color: var(--accent-warning); font-size: 1em;">◆ Medium Quality</h3>
+                        <label style="margin-left: auto; font-size: 0.85em; display: flex; align-items: center; gap: 0.4rem;">
+                            <input type="checkbox" id="abr-medium-enabled" class="setting-checkbox">
+                            Enable
+                        </label>
+                    </div>
+                    <div id="abr-medium-fields">
+                        <div class="form-group" style="margin-bottom: 0.5rem;">
+                            <label for="abr-medium-resolution">Resolution</label>
+                            <select id="abr-medium-resolution"></select>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0.5rem;">
+                            <label for="abr-medium-bitrate">Video Bitrate</label>
+                            <select id="abr-medium-bitrate"></select>
+                        </div>
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="abr-medium-audio">Audio Bitrate</label>
+                            <select id="abr-medium-audio"></select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Low Tier -->
+                <div style="padding: 0.75rem; background: var(--surface-bg); border-radius: 8px; margin-bottom: 1rem; border: 1px solid var(--border-color);">
+                    <h3 style="margin: 0 0 0.75rem 0; color: var(--accent-primary); font-size: 1em;">▼ Low Quality</h3>
+                    <div class="form-group" style="margin-bottom: 0.5rem;">
+                        <label for="abr-low-resolution">Resolution</label>
+                        <select id="abr-low-resolution"></select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0.5rem;">
+                        <label for="abr-low-bitrate">Video Bitrate</label>
+                        <select id="abr-low-bitrate"></select>
+                    </div>
+                    <div class="form-group" style="margin-bottom: 0;">
+                        <label for="abr-low-audio">Audio Bitrate</label>
+                        <select id="abr-low-audio"></select>
+                    </div>
+                </div>
+
+                <button id="save-abr-settings-btn" class="btn btn-primary" style="width: 100%;">
+                    Save ABR Settings
+                </button>
+                <div id="abr-status-msg" style="display: none; margin-top: 0.75rem; padding: 0.75rem; border-radius: 6px; font-size: 0.9em;"></div>
+
+                <div style="padding: 0.75rem; background: var(--tint-accent); border-radius: 6px; border: 1px solid var(--accent-primary); margin-top: 1rem;">
+                    <strong style="color: var(--accent-primary);">ℹ️ CPU Impact:</strong>
+                    <p style="color: var(--text-secondary); margin: 0.5rem 0 0 0; font-size: 0.85em;">
+                        Each rendition tier runs a separate x264 encode. 2 tiers (High + Low) is recommended for most deployments.
+                        Enable Medium only if you have sufficient CPU headroom. Changes take effect on the next ABR start or restart running ABR processes immediately.
+                    </p>
+                </div>
+            </section>
+
+            <!-- SRT Settings -->
+            <section class="card">
+                <h2>SRT Settings</h2>
+                <p style="color: var(--text-muted); margin-bottom: 1rem; font-size: 0.9em;">Encryption applies to this restreamer. The other values only work when they are in the address your streaming client uses: saving shows an example address with them.</p>
+
+                <div class="form-group">
+                    <label for="srt-latency">SRT Latency (milliseconds)</label>
+                    <input type="number" id="srt-latency" min="20" max="8000" value="120">
+                    <small>Buffer time to compensate for network jitter (20-8000ms). Higher = more reliable, lower = less delay. URL param: <code>latency</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="srt-max-bandwidth">Max Bandwidth (Mbps)</label>
+                    <input type="number" id="srt-max-bandwidth" min="0" max="10000" value="0">
+                    <small>Maximum transmission bandwidth in Mbps. 0 = unlimited. URL param: <code>maxbw</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="srt-transtype">Transmission Type</label>
+                    <select id="srt-transtype">
+                        <option value="live">Live (Real-time Priority)</option>
+                        <option value="file">File (Reliable Delivery)</option>
+                    </select>
+                    <small>Live: Drop old packets to prioritize real-time. File: Ensure all packets arrive. URL param: <code>transtype</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="srt-encryption">Encryption</label>
+                    <select id="srt-encryption">
+                        <option value="0">Off</option>
+                        <option value="16">AES-128 (16 bytes)</option>
+                        <option value="24">AES-192 (24 bytes)</option>
+                        <option value="32">AES-256 (32 bytes)</option>
+                    </select>
+                    <small>Turning encryption on or off makes every feed reconnect once. Key size for senders. Video that viewers fetch from here uses AES-128. URL param: <code>pbkeylen</code></small>
+                    <p id="srt-enc-warning" style="display: none; margin: 0.5rem 0 0; font-size: 0.9em; color: var(--accent-warning);">When this is on, every SRT sender and viewer needs the passphrase, including drones, players and an SRT push from your upstream server. Those without it are refused. RTSP, RTMP and web video are not affected.</p>
+                </div>
+
+                <div class="form-group" id="srt-passphrase-group" style="display: none;">
+                    <label for="srt-passphrase">Encryption Passphrase</label>
+                    <input type="password" id="srt-passphrase" minlength="10" maxlength="79" autocomplete="new-password" placeholder="10-79 characters">
+                    <small>Letters, numbers and - _ . ~ only. URL param: <code>passphrase</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="srt-connection-timeout">Connection Timeout (ms)</label>
+                    <input type="number" id="srt-connection-timeout" min="1000" max="30000" value="3000">
+                    <small>Time to wait for initial SRT connection handshake. URL param: <code>conntimeo</code></small>
+                </div>
+
+                <div class="form-group">
+                    <label for="srt-peer-idle-timeout">Peer Idle Timeout (ms)</label>
+                    <input type="number" id="srt-peer-idle-timeout" min="1000" max="60000" value="5000">
+                    <small>Disconnect if no data received for this duration. URL param: <code>peeridletimeo</code></small>
+                </div>
+
+                <button id="save-srt-settings-btn" class="btn btn-primary" style="margin-top: 1rem;">
+                    Save & Generate URL
+                </button>
+                
+                <div id="srt-example-url" style="display: none; margin-top: 1rem; padding: 1rem; background: var(--tint-accent); border-radius: 8px; border: 1px solid var(--accent-primary);">
+                    <strong style="color: var(--accent-primary);">Example SRT URL:</strong>
+                    <code id="srt-url-text" style="display: block; margin-top: 0.5rem; padding: 0.5rem; background: var(--surface-bg); border-radius: 4px; word-break: break-all; font-size: 0.85em; color: var(--text-primary);"></code>
+                    <button id="copy-srt-url-btn" class="btn btn-secondary" style="margin-top: 0.5rem; width: 100%;">Copy URL Pattern</button>
+                </div>
+            </section>
+
+            <!-- Stream Standby / Persistence -->
+            <section class="card">
+                <h2>Stream Standby</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    Keep streams in a "standby" state after publisher disconnects so they reappear instantly on reconnect.
+                </p>
+                <div class="form-group">
+                    <label>
+                        <input type="checkbox" id="standby-enabled" class="setting-checkbox">
+                        Enable Stream Standby
+                    </label>
+                    <small>Track streams after publisher disconnects</small>
+                </div>
+                <div class="form-group">
+                    <label for="standby-timeout">Standby Timeout (minutes)</label>
+                    <input type="number" id="standby-timeout" min="0" max="14400" value="60">
+                    <small>0 = never expire (infinite standby)</small>
+                </div>
+                <div id="standby-streams-list" style="margin-top: 1rem;"></div>
+            </section>
+
+            <!-- TLS / RTSPS Settings -->
+            <section class="card">
+                <h2>HTTPS and Certificates</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    This web page always uses HTTPS. Browsers show a warning for a self-signed certificate until it is installed on the computer viewing the page. The same certificate is used for encrypted video (RTSPS, port 8555).
+                </p>
+
+                <div id="tls-cert-status" style="padding: 0.75rem; background: var(--surface-bg); border-radius: 8px; border: 1px solid var(--border-color);">
+                    <strong>Current certificate</strong>
+                    <div id="tls-cert-info" style="margin-top: 0.5rem; color: var(--text-secondary); font-size: 0.9em; overflow-wrap: anywhere;">Loading...</div>
+                    <a id="tls-cert-download" href="/api/tls/certificate" class="btn btn-secondary" style="display: none; margin-top: 0.75rem;">Download certificate</a>
+                </div>
+
+                <h3 style="margin: 1.5rem 0 0.75rem; font-size: 0.95em; color: var(--text-primary);">Self-Signed Certificate</h3>
+                <div class="form-group">
+                    <label for="tls-names">Addresses people use to open this page</label>
+                    <input type="text" id="tls-names" spellcheck="false" placeholder="192.168.1.50, video.example.com">
+                    <small>Separate with commas. Make a new certificate if this computer's address changes.</small>
+                </div>
+                <button id="gen-self-signed-btn" class="btn btn-secondary" style="width: 100%; margin-bottom: 1rem;">Make Self-Signed Certificate</button>
+
+                <h3 style="margin: 0.5rem 0 0.75rem; font-size: 0.95em; color: var(--text-primary);">Let's Encrypt</h3>
+                <div class="form-group">
+                    <label for="le-domain">Domain</label>
+                    <input type="text" id="le-domain" placeholder="video.example.com">
+                    <small>Must point to this server. Port 80 must be accessible from the internet.</small>
+                </div>
+                <div class="form-group">
+                    <label for="le-email">Email</label>
+                    <input type="email" id="le-email" placeholder="admin@example.com">
+                </div>
+                <div style="display: flex; gap: 0.5rem;">
+                    <button id="le-request-btn" class="btn btn-primary" style="flex: 1;">Request Certificate</button>
+                    <button id="le-renew-btn" class="btn btn-secondary" style="flex: 1;">Renew</button>
+                </div>
+
+                <h3 style="margin: 1.5rem 0 0.75rem; font-size: 0.95em; color: var(--text-primary);">Upload Custom Certificate</h3>
+                <div class="form-group">
+                    <label for="tls-cert-file">Certificate (.crt, .pem)</label>
+                    <input type="file" id="tls-cert-file" accept=".crt,.pem,.cer">
+                </div>
+                <div class="form-group">
+                    <label for="tls-key-file">Private Key (.key, .pem)</label>
+                    <input type="file" id="tls-key-file" accept=".key,.pem">
+                </div>
+                <button id="tls-upload-btn" class="btn btn-secondary" style="width: 100%;">Upload Certificate</button>
+            </section>
+
+            <!-- API Keys -->
+            <section class="card">
+                <h2>API Keys</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    Generate API keys for headless/programmatic access. Send via <code>X-API-Key</code> header.
+                </p>
+                <div class="form-group">
+                    <label for="new-key-name">Key Name</label>
+                    <input type="text" id="new-key-name" placeholder="e.g. automation-script" maxlength="64">
+                </div>
+                <button id="gen-api-key-btn" class="btn btn-primary" style="width: 100%; margin-bottom: 1rem;">Generate API Key</button>
+                <div id="new-key-display" style="display: none; padding: 0.75rem; background: var(--tint-good); border: 1px solid var(--accent-success); border-radius: 8px; margin-bottom: 1rem;">
+                    <strong style="color: var(--accent-success);">New Key (copy now — shown only once):</strong>
+                    <code id="new-key-value" style="display: block; margin-top: 0.5rem; padding: 0.5rem; background: var(--surface-bg); border-radius: 4px; word-break: break-all; font-size: 0.85em;"></code>
+                    <button id="copy-api-key-btn" class="btn btn-secondary" style="margin-top: 0.5rem; width: 100%;">Copy Key</button>
+                </div>
+                <div id="api-keys-list" style="margin-top: 0.5rem;"></div>
+            </section>
+
+            <!-- Sign-ins -->
+            <section class="card">
+                <h2>Sign Out Everywhere</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 1rem; font-size: 0.9em;">
+                    Ends every sign-in to this restreamer on all browsers and devices, including this one. API keys keep working.
+                </p>
+                <button id="logout-all-btn" class="btn btn-secondary" style="color: var(--accent-danger);">Sign out everywhere</button>
+            </section>
+
+            <!-- Audit Log -->
+            <section class="card">
+                <h2>Audit Log</h2>
+                <p style="color: var(--text-secondary); margin-bottom: 0.75rem; font-size: 0.9em;">Recent authentication and configuration events.</p>
+                <button id="refresh-audit-btn" class="btn btn-secondary" style="margin-bottom: 1rem;">Refresh</button>
+                <div id="audit-log-entries" style="max-height: 300px; overflow-y: auto; background: var(--surface-bg); border-radius: 8px; padding: 0.75rem; font-family: var(--font-mono); font-size: 0.8em; color: var(--text-secondary); white-space: pre-wrap;">Loading...</div>
+            </section>
+
+            <!-- Save Button — last section so it sits at the foot of the page,
+                 after every panel whose settings it writes. -->
+            <section class="card">
+                <div class="card-actions">
+                    <button id="save-settings-btn" class="btn btn-primary">
+                        Save Settings
+                    </button>
+                    <button id="reset-settings-btn" class="btn btn-secondary">
+                        Reset to Defaults
+                    </button>
+                </div>
+            </section>
+            </div><!-- /advanced-settings -->
+        </main>
+    </div>
+
+    <script>
+        let currentSettings = {};
+        let currentSRTSettings = {};
+        let currentABRSettings = {};
+
+        // ------------------------------------------------------------------
+        // ABR Settings
+        // ------------------------------------------------------------------
+        function populateSelect(selectId, options, valueKey, labelKey, selectedValue) {
+            const select = document.getElementById(selectId);
+            if (!select) return;
+            select.innerHTML = '';
+            options.forEach(opt => {
+                const el = document.createElement('option');
+                el.value = opt[valueKey];
+                el.textContent = opt[labelKey];
+                if (String(opt[valueKey]) === String(selectedValue)) {
+                    el.selected = true;
+                }
+                select.appendChild(el);
+            });
+        }
+
+        function toggleMediumFields() {
+            const enabled = document.getElementById('abr-medium-enabled').checked;
+            const fields = document.getElementById('abr-medium-fields');
+            if (fields) {
+                fields.style.opacity = enabled ? '1' : '0.4';
+                fields.style.pointerEvents = enabled ? 'auto' : 'none';
+            }
+        }
+
+        async function loadABRSettings() {
+            try {
+                const response = await fetch('/api/settings/abr');
+                if (!response.ok) return;
+                const data = await response.json();
+                currentABRSettings = data.settings;
+                const opts = data.options;
+
+                // Populate dropdowns for each tier
+                for (const tier of ['high', 'medium', 'low']) {
+                    const cfg = currentABRSettings[tier] || {};
+                    populateSelect(`abr-${tier}-resolution`, opts.resolutions, 'value', 'label', cfg.resolution || '1280x720');
+                    populateSelect(`abr-${tier}-bitrate`, opts.bitrates, 'value', 'label', cfg.bitrate || 2500);
+                    populateSelect(`abr-${tier}-audio`, opts.audio_bitrates, 'value', 'label', cfg.audio_bitrate || 128);
+                }
+
+                // Medium enabled checkbox
+                document.getElementById('abr-medium-enabled').checked = !!currentABRSettings.medium_enabled;
+                toggleMediumFields();
+            } catch (error) {
+                console.error('Error loading ABR settings:', error);
+            }
+        }
+
+        async function saveABRSettings() {
+            try {
+                const settings = {
+                    medium_enabled: document.getElementById('abr-medium-enabled').checked,
+                    high: {
+                        resolution: document.getElementById('abr-high-resolution').value,
+                        bitrate: parseInt(document.getElementById('abr-high-bitrate').value),
+                        audio_bitrate: parseInt(document.getElementById('abr-high-audio').value),
+                    },
+                    medium: {
+                        resolution: document.getElementById('abr-medium-resolution').value,
+                        bitrate: parseInt(document.getElementById('abr-medium-bitrate').value),
+                        audio_bitrate: parseInt(document.getElementById('abr-medium-audio').value),
+                    },
+                    low: {
+                        resolution: document.getElementById('abr-low-resolution').value,
+                        bitrate: parseInt(document.getElementById('abr-low-bitrate').value),
+                        audio_bitrate: parseInt(document.getElementById('abr-low-audio').value),
+                    }
+                };
+
+                const response = await fetch('/api/settings/abr', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+
+                const data = await response.json();
+                if (response.ok) {
+                    showNotification(data.message || 'ABR settings saved', 'success');
+                    currentABRSettings = data.settings;
+                } else {
+                    showNotification(data.error || 'Failed to save ABR settings', 'error');
+                }
+            } catch (error) {
+                console.error('Error saving ABR settings:', error);
+                showNotification('Failed to save ABR settings', 'error');
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Stream Standby
+        // ------------------------------------------------------------------
+        async function loadStandbySettings() {
+            try {
+                const response = await fetch('/api/settings');
+                if (!response.ok) return;
+                const data = await response.json();
+                const s = data.settings;
+                document.getElementById('standby-enabled').checked = !!s.standby_enabled;
+                document.getElementById('standby-timeout').value = s.standby_timeout_minutes ?? 60;
+
+                // Load standby stream list
+                const listResp = await fetch('/api/streams');
+                if (listResp.ok) {
+                    const streams = await listResp.json();
+                    renderStandbyStreams(streams);
+                }
+            } catch (e) { console.error('Error loading standby settings:', e); }
+        }
+
+        function renderStandbyStreams(streams) {
+            const container = document.getElementById('standby-streams-list');
+            if (!container) return;
+            // Filter to streams that have standby info (not currently live)
+            const items = (streams || []).filter(s => s.standby || s.status === 'standby');
+            if (items.length === 0) {
+                container.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.85em;">No streams currently on standby.</div>';
+                return;
+            }
+            let html = '<h3 style="font-size: 0.9em; margin-bottom: 0.5rem;">Standby Streams</h3>';
+            items.forEach(s => {
+                html += `<div style="display: flex; align-items: center; justify-content: space-between; padding: 0.5rem; background: var(--surface-bg); border-radius: 6px; margin-bottom: 0.25rem;">
+                    <span style="font-size: 0.85em;">${esc(s.name || s.stream_name)}</span>
+                    <button class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75em; color: var(--accent-danger);" data-name="${esc(s.name || s.stream_name)}" onclick="removeStandbyStream(this.dataset.name)">Remove</button>
+                </div>`;
+            });
+            container.innerHTML = html;
+        }
+
+        async function removeStandbyStream(name) {
+            try {
+                const response = await fetch(`/api/streams/${name}/standby`, { method: 'DELETE' });
+                if (response.ok) {
+                    showNotification(`Removed ${name} from standby`, 'success');
+                    loadStandbySettings();
+                } else {
+                    showNotification('Failed to remove stream', 'error');
+                }
+            } catch (e) { showNotification('Error removing stream', 'error'); }
+        }
+
+        async function saveStandbySettings() {
+            try {
+                const settings = {
+                    standby_enabled: document.getElementById('standby-enabled').checked,
+                    standby_timeout_minutes: parseInt(document.getElementById('standby-timeout').value) || 0
+                };
+                const response = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+                if (response.ok) {
+                    showNotification('Standby settings saved', 'success');
+                } else {
+                    showNotification('Failed to save standby settings', 'error');
+                }
+            } catch (e) { showNotification('Error saving standby settings', 'error'); }
+        }
+
+        // ------------------------------------------------------------------
+        // TLS / RTSPS / HTTPS
+        // ------------------------------------------------------------------
+        async function loadTLSSettings() {
+            try {
+                const resp = await fetch('/api/tls/settings');
+                if (!resp.ok) return;
+                const { settings, cert, suggested_names } = await resp.json();
+                const $ = id => document.getElementById(id);
+                if (settings.letsencrypt_domain) $('le-domain').value = settings.letsencrypt_domain;
+                if (settings.letsencrypt_email) $('le-email').value = settings.letsencrypt_email;
+                if (!$('tls-names').value) {
+                    const here = location.hostname.replace(/^\[|\]$/g, '');
+                    const local = ['localhost', '127.0.0.1'];
+                    const names = (cert.names || []).concat(suggested_names || [], here).filter(n => n && !local.includes(n));
+                    $('tls-names').value = [...new Set(names)].join(', ');
+                }
+
+                const el = $('tls-cert-info');
+                el.textContent = '';
+                const line = (text, color) => {
+                    const d = document.createElement('div');
+                    d.textContent = text;
+                    if (color) d.style.color = `var(--accent-${color})`;
+                    el.appendChild(d);
+                };
+                $('tls-cert-download').style.display = cert.cert_exists ? 'inline-block' : 'none';
+                if (!cert.cert_exists) { line('No certificate found.', 'warning'); return; }
+                const kinds = { 'self-signed': 'Self-signed', letsencrypt: "Let's Encrypt", custom: 'Uploaded' };
+                line(kinds[cert.cert_type] || 'Installed');
+                if (cert.names && cert.names.length) line(`For: ${cert.names.join(', ')}`);
+                if (cert.expires) line(`${cert.valid ? 'Expires' : 'Expired'}: ${cert.expires}`, cert.valid ? '' : 'warning');
+            } catch (e) { console.error('Error loading TLS settings:', e); }
+        }
+
+        async function generateSelfSigned() {
+            if (!confirm('Make a new self-signed certificate? It replaces the current one, and devices that trusted the old one will show a warning again.')) return;
+            try {
+                const resp = await fetch('/api/tls/self-signed', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ names: document.getElementById('tls-names').value })
+                });
+                const data = await resp.json();
+                showNotification(data.message || data.error, resp.ok ? 'success' : 'error');
+                if (resp.ok) loadTLSSettings();
+            } catch (e) { showNotification('Error making the certificate', 'error'); }
+        }
+
+        async function requestLetsEncrypt() {
+            const domain = document.getElementById('le-domain').value.trim();
+            const email = document.getElementById('le-email').value.trim();
+            if (!domain) { showNotification('Domain is required', 'error'); return; }
+            if (!email) { showNotification('Email is required', 'error'); return; }
+            try {
+                const resp = await fetch('/api/tls/letsencrypt', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ domain, email })
+                });
+                const data = await resp.json();
+                showNotification(data.message || data.error, resp.ok ? 'success' : 'error');
+                if (resp.ok) loadTLSSettings();
+            } catch (e) { showNotification('Error requesting certificate', 'error'); }
+        }
+
+        async function renewLetsEncrypt() {
+            try {
+                const resp = await fetch('/api/tls/renew', { method: 'POST' });
+                const data = await resp.json();
+                showNotification(data.message || data.error, resp.ok ? 'success' : 'error');
+                if (resp.ok) loadTLSSettings();
+            } catch (e) { showNotification('Error renewing certificate', 'error'); }
+        }
+
+        async function uploadTLSCerts() {
+            const certFile = document.getElementById('tls-cert-file').files[0];
+            const keyFile = document.getElementById('tls-key-file').files[0];
+            if (!certFile || !keyFile) { showNotification('Select both certificate and key files', 'error'); return; }
+            const formData = new FormData();
+            formData.append('certificate', certFile);
+            formData.append('key', keyFile);
+            try {
+                const resp = await fetch('/api/tls/upload', { method: 'POST', body: formData });
+                const data = await resp.json();
+                showNotification(data.message || data.error, resp.ok ? 'success' : 'error');
+                if (resp.ok) {
+                    loadTLSSettings();
+                    document.getElementById('tls-cert-file').value = '';
+                    document.getElementById('tls-key-file').value = '';
+                }
+            } catch (e) { showNotification('Error uploading certificates', 'error'); }
+        }
+
+        // ------------------------------------------------------------------
+        // API Keys
+        // ------------------------------------------------------------------
+        async function loadAPIKeys() {
+            try {
+                const resp = await fetch('/api/auth/keys');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const container = document.getElementById('api-keys-list');
+                if (!data.keys || data.keys.length === 0) {
+                    container.innerHTML = '<div style="color: var(--text-secondary); font-size: 0.85em;">No API keys configured.</div>';
+                    return;
+                }
+                let html = '';
+                data.keys.forEach(k => {
+                    html += `<div style="display: flex; align-items: center; justify-content: space-between; padding: 0.5rem; background: var(--surface-bg); border-radius: 6px; margin-bottom: 0.25rem;">
+                        <div>
+                            <strong style="font-size: 0.85em;">${esc(k.name)}</strong>
+                            <span style="font-size: 0.75em; color: var(--text-secondary); margin-left: 0.5rem;">${esc(k.created)}</span>
+                            <div style="font-size: 0.7em; color: var(--text-secondary); font-family: var(--font-mono);">${esc(k.hash.substring(0, 16))}...</div>
+                        </div>
+                        <button class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75em; color: var(--accent-danger);" data-hash="${esc(k.hash)}" onclick="revokeAPIKey(this.dataset.hash)">Revoke</button>
+                    </div>`;
+                });
+                container.innerHTML = html;
+            } catch (e) { console.error('Error loading API keys:', e); }
+        }
+
+        async function generateAPIKey() {
+            const name = document.getElementById('new-key-name').value.trim();
+            if (!name) { showNotification('Enter a key name', 'error'); return; }
+            try {
+                const resp = await fetch('/api/auth/keys', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ name })
+                });
+                const data = await resp.json();
+                if (resp.ok) {
+                    document.getElementById('new-key-value').textContent = data.key;
+                    document.getElementById('new-key-display').style.display = 'block';
+                    document.getElementById('new-key-name').value = '';
+                    showNotification('API key generated — copy it now!', 'success');
+                    loadAPIKeys();
+                } else {
+                    showNotification(data.error || 'Failed to generate key', 'error');
+                }
+            } catch (e) { showNotification('Error generating API key', 'error'); }
+        }
+
+        async function revokeAPIKey(keyHash) {
+            if (!confirm('Revoke this API key? This cannot be undone.')) return;
+            try {
+                const resp = await fetch(`/api/auth/keys/${keyHash}`, { method: 'DELETE' });
+                const data = await resp.json();
+                showNotification(data.message || data.error, resp.ok ? 'success' : 'error');
+                loadAPIKeys();
+            } catch (e) { showNotification('Error revoking key', 'error'); }
+        }
+
+        // navigator.clipboard only exists on HTTPS pages and localhost; opened by IP over
+        // plain HTTP (LAN / VPN) we fall back to a hidden text box + execCommand('copy').
+        function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                return navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+            }
+            return legacyCopy(text);
+        }
+        function legacyCopy(text) {
+            return new Promise((resolve, reject) => {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.setAttribute('readonly', '');
+                Object.assign(ta.style, { position: 'fixed', top: '0', left: '0', width: '1px', height: '1px', opacity: '0' });
+                document.body.appendChild(ta);
+                ta.focus(); ta.select(); ta.setSelectionRange(0, text.length);
+                let ok = false;
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                ta.remove();
+                ok ? resolve() : reject(new Error('Copy was blocked by the browser'));
+            });
+        }
+
+        function copyAPIKey() {
+            const key = document.getElementById('new-key-value').textContent;
+            copyText(key).then(() => {
+                showNotification('API key copied!', 'success');
+            }).catch(() => showNotification('Failed to copy', 'error'));
+        }
+
+        // ------------------------------------------------------------------
+        // Audit Log
+        // ------------------------------------------------------------------
+        async function loadAuditLog() {
+            try {
+                const resp = await fetch('/api/audit?lines=100');
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const container = document.getElementById('audit-log-entries');
+                if (!data.entries || data.entries.length === 0) {
+                    container.textContent = 'No audit log entries yet.';
+                    return;
+                }
+                container.textContent = data.entries.join('\n');
+                container.scrollTop = container.scrollHeight;
+            } catch (e) { console.error('Error loading audit log:', e); }
+        }
+
+        // ------------------------------------------------------------------
+        // Logout
+        // ------------------------------------------------------------------
+        async function doLogout() {
+            try {
+                await fetch('/api/auth/logout', { method: 'POST' });
+            } catch (e) {}
+            window.location.href = '/login';
+        }
+
+        // Names come from whoever sent the video: never use them as HTML
+        const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+        async function loadSettings() {
+            try {
+                const response = await fetch('/api/settings');
+                if (response.ok) {
+                    const data = await response.json();
+                    currentSettings = data.settings;
+                    
+                    // Load auto-record status
+                    const autoRecordResponse = await fetch('/api/auto-record-status');
+                    if (autoRecordResponse.ok) {
+                        const autoRecordData = await autoRecordResponse.json();
+                        document.getElementById('auto-record-checkbox').checked = autoRecordData.enabled;
+                    }
+                    
+                    // Populate form fields
+                    document.getElementById('segmented-recording').checked = currentSettings.segmented_recording;
+                    document.getElementById('segment-duration').value = currentSettings.segment_duration / 60;
+                    document.getElementById('max-file-size').value = currentSettings.max_file_size_gb;
+                    document.getElementById('auto-cleanup').checked = currentSettings.auto_cleanup_enabled;
+                    document.getElementById('cleanup-days').value = currentSettings.cleanup_days;
+                    document.getElementById('min-free-space').value = currentSettings.min_free_space_gb;
+                    
+                    document.getElementById('auto-reconnect').checked = currentSettings.auto_reconnect;
+                    document.getElementById('reconnect-delay').value = currentSettings.reconnect_delay;
+                    document.getElementById('max-reconnect-attempts').value = currentSettings.max_reconnect_attempts;
+                    document.getElementById('exponential-backoff').checked = currentSettings.exponential_backoff;
+                    document.getElementById('max-backoff-delay').value = currentSettings.max_backoff_delay;
+                    
+                    document.getElementById('health-check-enabled').checked = currentSettings.health_check_enabled;
+                    document.getElementById('stall-detection-enabled').checked = currentSettings.stall_detection_enabled;
+                    document.getElementById('stall-threshold').value = currentSettings.stall_threshold_seconds;
+                    
+                    document.getElementById('rtsp-transport').value = currentSettings.rtsp_transport;
+                    document.getElementById('connection-timeout').value = currentSettings.connection_timeout / 1000000;
+                    document.getElementById('enable-ffmpeg-reconnect').checked = currentSettings.enable_ffmpeg_reconnect;
+                    document.getElementById('repair-klv-timestamps').checked = currentSettings.repair_klv_timestamps !== false;
+                    document.getElementById('udp-max-payload-size').value = currentSettings.udp_max_payload_size;
+                    
+                    // Load buffer settings (convert from bytes to MB, microseconds to seconds)
+                    document.getElementById('pull-stream-buffer-size').value = Math.round(data.pullStreamBufferSize / 1048576);
+                    document.getElementById('pull-stream-max-delay').value = Math.round(data.pullStreamMaxDelay / 1000000);
+                }
+            } catch (error) {
+                console.error('Error loading settings:', error);
+                showNotification('Failed to load settings', 'error');
+            }
+        }
+
+        async function loadSRTSettings() {
+            try {
+                const response = await fetch('/api/settings/srt');
+                if (response.ok) {
+                    const data = await response.json();
+                    currentSRTSettings = data.settings;
+                    
+                    // Populate SRT form fields
+                    document.getElementById('srt-latency').value = currentSRTSettings.latency || 120;
+                    document.getElementById('srt-max-bandwidth').value = currentSRTSettings.maxbw || 0;
+                    document.getElementById('srt-transtype').value = currentSRTSettings.transtype || 'live';
+                    document.getElementById('srt-connection-timeout').value = currentSRTSettings.conntimeo || 3000;
+                    document.getElementById('srt-peer-idle-timeout').value = currentSRTSettings.peeridletimeo || 5000;
+                    document.getElementById('srt-encryption').value = String(currentSRTSettings.encryption ? currentSRTSettings.pbkeylen || 16 : 0);
+                    document.getElementById('srt-passphrase').value = currentSRTSettings.passphrase || '';
+                    
+                    // Show/hide passphrase field based on encryption
+                    togglePassphraseField();
+                }
+            } catch (error) {
+                console.error('Error loading SRT settings:', error);
+                showNotification('Failed to load SRT settings', 'error');
+            }
+        }
+
+        async function saveSRTSettings() {
+            try {
+                const pbkeylen = parseInt(document.getElementById('srt-encryption').value);
+                const passphrase = document.getElementById('srt-passphrase').value;
+                
+                // Validate passphrase if encryption is enabled
+                if (pbkeylen > 0 && !/^[A-Za-z0-9_.~-]{10,79}$/.test(passphrase)) {
+                    showNotification('The passphrase must have 10 to 79 characters: letters, numbers and - _ . ~ only', 'error');
+                    return;
+                }
+                
+                const settings = {
+                    latency: parseInt(document.getElementById('srt-latency').value),
+                    maxbw: parseInt(document.getElementById('srt-max-bandwidth').value),
+                    transtype: document.getElementById('srt-transtype').value,
+                    conntimeo: parseInt(document.getElementById('srt-connection-timeout').value),
+                    peeridletimeo: parseInt(document.getElementById('srt-peer-idle-timeout').value),
+                    pbkeylen: pbkeylen,
+                    encryption: pbkeylen > 0,
+                    passphrase: passphrase
+                };
+
+                const response = await fetch('/api/settings/srt', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showNotification(data.message, 'success');
+                    currentSRTSettings = data.settings;
+                    
+                    // Display example URL
+                    if (data.example_url) {
+                        document.getElementById('srt-url-text').textContent = data.example_url;
+                        document.getElementById('srt-example-url').style.display = 'block';
+                    }
+                } else {
+                    const error = await response.json();
+                    showNotification(error.error || 'Failed to save SRT settings', 'error');
+                }
+            } catch (error) {
+                console.error('Error saving SRT settings:', error);
+                showNotification('Failed to save SRT settings', 'error');
+            }
+        }
+
+        function togglePassphraseField() {
+            const encryption = parseInt(document.getElementById('srt-encryption').value);
+            const passphraseGroup = document.getElementById('srt-passphrase-group');
+            passphraseGroup.style.display = encryption > 0 ? 'block' : 'none';
+            document.getElementById('srt-enc-warning').style.display = encryption > 0 ? 'block' : 'none';
+        }
+        
+        function copySRTURL() {
+            const urlText = document.getElementById('srt-url-text').textContent;
+            copyText(urlText).then(() => {
+                showNotification('URL pattern copied to clipboard!', 'success');
+            }).catch(err => {
+                console.error('Failed to copy:', err);
+                showNotification('Failed to copy URL', 'error');
+            });
+        }
+
+        async function saveSettings() {
+            try {
+                const settings = {
+                    segmented_recording: document.getElementById('segmented-recording').checked,
+                    segment_duration: parseInt(document.getElementById('segment-duration').value) * 60,
+                    max_file_size_gb: parseInt(document.getElementById('max-file-size').value),
+                    auto_cleanup_enabled: document.getElementById('auto-cleanup').checked,
+                    cleanup_days: parseInt(document.getElementById('cleanup-days').value),
+                    min_free_space_gb: parseInt(document.getElementById('min-free-space').value),
+                    
+                    auto_reconnect: document.getElementById('auto-reconnect').checked,
+                    reconnect_delay: parseInt(document.getElementById('reconnect-delay').value),
+                    max_reconnect_attempts: parseInt(document.getElementById('max-reconnect-attempts').value),
+                    exponential_backoff: document.getElementById('exponential-backoff').checked,
+                    max_backoff_delay: parseInt(document.getElementById('max-backoff-delay').value),
+                    
+                    health_check_enabled: document.getElementById('health-check-enabled').checked,
+                    stall_detection_enabled: document.getElementById('stall-detection-enabled').checked,
+                    stall_threshold_seconds: parseInt(document.getElementById('stall-threshold').value),
+                    
+                    rtsp_transport: document.getElementById('rtsp-transport').value,
+                    connection_timeout: parseInt(document.getElementById('connection-timeout').value) * 1000000,
+                    enable_ffmpeg_reconnect: document.getElementById('enable-ffmpeg-reconnect').checked,
+                    repair_klv_timestamps: document.getElementById('repair-klv-timestamps').checked,
+                    udp_max_payload_size: parseInt(document.getElementById('udp-max-payload-size').value)
+                };
+
+                const response = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(settings)
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    showNotification('Settings saved successfully', 'success');
+                    currentSettings = data.settings;
+                } else {
+                    showNotification('Failed to save settings', 'error');
+                }
+            } catch (error) {
+                console.error('Error saving settings:', error);
+                showNotification('Failed to save settings', 'error');
+            }
+        }
+
+        function showNotification(message, type = 'info') {
+            const notification = document.createElement('div');
+            notification.className = `notification notification-${type}`;
+            notification.textContent = message;
+            
+            Object.assign(notification.style, {
+                position: 'fixed',
+                top: '20px',
+                right: '20px',
+                padding: '1rem 1.5rem',
+                borderRadius: '8px',
+                color: 'white',
+                fontWeight: '500',
+                zIndex: '10000',
+                animation: 'slideIn 0.3s ease',
+                background: type === 'success' ? '#10b981' : type === 'error' ? '#ef4444' : '#3b82f6'
+            });
+            
+            document.body.appendChild(notification);
+            setTimeout(() => notification.remove(), 3000);
+        }
+
+        // ==================== Multicast / UDP feeds ====================
+        let feedRows = [];          // working copy being edited
+        let feedInterfaces = [];    // adapters reported by the server
+        let feedsDirty = false;
+
+        function escAttr(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function feedStatusBadge(status) {
+            const map = {
+                receiving: ['var(--accent-success)', 'Receiving video'],
+                waiting:   ['var(--accent-warning)', 'No data yet'],
+                unknown:   ['var(--text-muted)', 'MediaMTX not reachable'],
+                unsaved:   ['var(--text-muted)', 'Not saved yet']
+            };
+            const [color, label] = map[status] || map.unsaved;
+            return `<span style="font-size: 0.8em; color: ${color}; white-space: nowrap;">&#9679; ${label}</span>`;
+        }
+
+        function renderFeeds() {
+            const el = document.getElementById('feeds-list');
+            if (!feedRows.length) {
+                el.innerHTML = '<p style="color: var(--text-muted); font-size: 0.9em;">No feeds configured. Click "+ Add Feed".</p>';
+                return;
+            }
+            const inputStyle = 'width: 100%; box-sizing: border-box;';
+            el.innerHTML = feedRows.map((f, i) => {
+                const known = feedInterfaces.some(n => n.name === f.interface);
+                let options = `<option value="">Windows default (OS chooses)</option>`;
+                options += feedInterfaces.map(n =>
+                    `<option value="${escAttr(n.name)}" ${n.name === f.interface ? 'selected' : ''}>${escAttr(n.name)}${n.ip ? ' — ' + escAttr(n.ip) : ''}</option>`).join('');
+                if (f.interface && !known) {
+                    options += `<option value="${escAttr(f.interface)}" selected>${escAttr(f.interface)} (not connected)</option>`;
+                }
+                const unicast = f.address === '0.0.0.0';
+                return `
+                <div class="form-group" style="border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        ${feedStatusBadge(f.status)}
+                        <button class="btn btn-secondary" style="padding: 0.25rem 0.5rem; font-size: 0.75em; color: var(--accent-danger);" onclick="removeFeed(${i})">Remove</button>
+                    </div>
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem;">
+                        <div>
+                            <label style="font-size: 0.8em;">Feed name</label>
+                            <input type="text" style="${inputStyle}" value="${escAttr(f.name)}" maxlength="64" placeholder="uas1" oninput="editFeed(${i}, 'name', this.value)">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.8em;">Multicast IP</label>
+                            <input type="text" style="${inputStyle}" value="${escAttr(f.address)}" placeholder="239.1.1.1" oninput="editFeed(${i}, 'address', this.value)">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.8em;">Port</label>
+                            <input type="number" style="${inputStyle}" value="${escAttr(f.port)}" min="1" max="65535" placeholder="5000" oninput="editFeed(${i}, 'port', this.value)">
+                        </div>
+                        <div>
+                            <label style="font-size: 0.8em;">Listening interface</label>
+                            <select id="feed-nic-${i}" style="${inputStyle}" ${unicast ? 'disabled' : ''} onchange="editFeed(${i}, 'interface', this.value)">${options}</select>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function editFeed(i, key, value) {
+            feedRows[i][key] = (typeof value === 'string') ? value.trim() : value;
+            feedsDirty = true;
+            if (key === 'address') {
+                // The interface only matters when joining a multicast group
+                const nic = document.getElementById(`feed-nic-${i}`);
+                if (nic) nic.disabled = (feedRows[i].address === '0.0.0.0');
+            }
+        }
+
+        function addFeed() {
+            const used = new Set(feedRows.map(f => f.name));
+            let n = feedRows.length + 1;
+            while (used.has(`multicast-${n}`)) n++;
+            const lastNic = feedRows.length ? feedRows[feedRows.length - 1].interface : '';
+            feedRows.push({ name: `multicast-${n}`, address: '', port: '', interface: lastNic, source_filter: '', status: 'unsaved' });
+            feedsDirty = true;
+            renderFeeds();
+        }
+
+        function removeFeed(i) {
+            feedRows.splice(i, 1);
+            feedsDirty = true;
+            renderFeeds();
+        }
+
+        async function loadFeeds(force = false) {
+            if (feedsDirty && !force) return;   // don't overwrite edits in progress
+            try {
+                const resp = await fetch('/api/feeds');
+                const data = await resp.json();
+                if (!resp.ok) throw new Error(data.error || 'Failed to load feeds');
+                if (feedsDirty && !force) return;
+                // Keep typing focus: skip the redraw if someone is in one of the fields
+                const active = document.activeElement;
+                const editing = active && document.getElementById('feeds-list').contains(active);
+                feedRows = data.feeds;
+                feedInterfaces = data.interfaces || [];
+                feedsDirty = false;
+                if (!editing || force) renderFeeds();
+                const note = document.getElementById('feeds-note');
+                note.textContent = data.writable ? 'Use address 0.0.0.0 to receive plain (unicast) UDP sent directly to this PC. Renaming a feed changes its RTSP URL.'
+                                                 : 'mediaMTX.yml is read-only here: changes apply now but will be lost on restart.';
+            } catch (error) {
+                console.error('Error loading feeds:', error);
+                document.getElementById('feeds-list').innerHTML =
+                    `<p style="color: var(--accent-danger); font-size: 0.9em;">${escAttr(error.message)}</p>`;
+            }
+        }
+
+        async function saveFeeds() {
+            const btn = document.getElementById('save-feeds-btn');
+            btn.disabled = true;
+            try {
+                const payload = feedRows.map(f => ({
+                    name: f.name, address: f.address, port: f.port,
+                    interface: f.interface || '', source_filter: f.source_filter || ''
+                }));
+                const resp = await fetch('/api/feeds', {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ feeds: payload })
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showNotification(data.error || 'Failed to save feeds', 'error');
+                    return;
+                }
+                if (data.live_problems && data.live_problems.length) {
+                    showNotification('Saved, but not applied live: ' + data.live_problems.join('; ') + ' — restart to apply.', 'error');
+                } else if (!data.saved_to_file) {
+                    showNotification('Applied now, but could not save to mediaMTX.yml: ' + data.save_error, 'error');
+                } else {
+                    showNotification('Feeds saved and applied', 'success');
+                }
+                feedsDirty = false;
+                setTimeout(() => loadFeeds(true), 1500);   // let MediaMTX start the sources, then show status
+            } catch (error) {
+                console.error('Error saving feeds:', error);
+                showNotification('Failed to save feeds', 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        // Advanced section: collapsed by default, remembered per browser
+        function setAdvanced(open) {
+            document.getElementById('advanced-settings').style.display = open ? 'contents' : 'none';
+            document.getElementById('advanced-tools').style.display = open ? 'flex' : 'none';
+            const btn = document.getElementById('advanced-toggle');
+            btn.textContent = open ? 'Hide advanced settings' : 'Show advanced settings';
+            btn.setAttribute('aria-expanded', String(open));
+            try { localStorage.setItem('tak-advanced-open', open ? '1' : '0'); } catch (e) {}
+        }
+        document.getElementById('advanced-toggle').addEventListener('click', () => {
+            setAdvanced(document.getElementById('advanced-settings').style.display === 'none');
+        });
+        let advancedOpen = false;
+        try { advancedOpen = localStorage.getItem('tak-advanced-open') === '1'; } catch (e) {}
+        setAdvanced(advancedOpen);
+
+        document.getElementById('add-feed-btn').addEventListener('click', addFeed);
+        document.getElementById('save-feeds-btn').addEventListener('click', saveFeeds);
+        loadFeeds();
+        setInterval(loadFeeds, 10000);   // refresh the receiving / no-data status
+
+        document.getElementById('save-settings-btn').addEventListener('click', saveSettings);
+        document.getElementById('reset-settings-btn').addEventListener('click', () => {
+            if (confirm('Reset all settings to default values?')) {
+                loadSettings();
+                showNotification('Settings reset to defaults', 'info');
+            }
+        });
+
+        // Handle auto-record checkbox
+        document.getElementById('auto-record-checkbox').addEventListener('change', async (e) => {
+            try {
+                const response = await fetch('/api/auto-record-toggle', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({enabled: e.target.checked})
+                });
+                
+                if (response.ok) {
+                    showNotification(
+                        e.target.checked ? 'Auto-record enabled' : 'Auto-record disabled',
+                        'success'
+                    );
+                } else {
+                    e.target.checked = !e.target.checked;
+                    showNotification('Failed to update auto-record', 'error');
+                }
+            } catch (error) {
+                console.error('Error toggling auto-record:', error);
+                e.target.checked = !e.target.checked;
+                showNotification('Failed to update auto-record', 'error');
+            }
+        });
+
+        // Load settings on page load
+        loadSettings();
+        loadSRTSettings();
+        loadABRSettings();
+        loadStandbySettings();
+        loadTLSSettings();
+        loadAPIKeys();
+        loadAuditLog();
+        
+        document.getElementById('logout-all-btn').addEventListener('click', async () => {
+            if (!confirm('Sign out on all browsers and devices, including this one?')) return;
+            const r = await fetch('/api/auth/logout-all', { method: 'POST' }).catch(() => null);
+            if (r && r.ok) window.location.href = '/login';
+            else showNotification('Could not sign out everywhere', 'error');
+        });
+
+        // Logout listener
+        document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); doLogout(); });
+
+        // Standby save — piggyback on main save or standalone
+        document.getElementById('standby-enabled').addEventListener('change', saveStandbySettings);
+        document.getElementById('standby-timeout').addEventListener('change', saveStandbySettings);
+
+        // TLS listeners
+        document.getElementById('gen-self-signed-btn').addEventListener('click', generateSelfSigned);
+        document.getElementById('le-request-btn').addEventListener('click', requestLetsEncrypt);
+        document.getElementById('le-renew-btn').addEventListener('click', renewLetsEncrypt);
+        document.getElementById('tls-upload-btn').addEventListener('click', uploadTLSCerts);
+
+        // API key listeners
+        document.getElementById('gen-api-key-btn').addEventListener('click', generateAPIKey);
+        document.getElementById('copy-api-key-btn').addEventListener('click', copyAPIKey);
+
+        // Audit log listener
+        document.getElementById('refresh-audit-btn').addEventListener('click', loadAuditLog);
+
+        // Certificate management listeners 
+        
+        // SRT encryption dropdown listener
+        document.getElementById('srt-encryption').addEventListener('change', togglePassphraseField);
+        
+        // SRT save button listener
+        document.getElementById('save-srt-settings-btn').addEventListener('click', saveSRTSettings);
+        
+        // SRT URL copy button listener
+        document.getElementById('copy-srt-url-btn').addEventListener('click', copySRTURL);
+
+        // ABR listeners
+        document.getElementById('save-abr-settings-btn').addEventListener('click', saveABRSettings);
+        document.getElementById('abr-medium-enabled').addEventListener('change', toggleMediumFields);
+        
+        setInterval(loadSettings, 60000);
+        setInterval(loadSRTSettings, 60000);
+    </script>
+    <script src="/static/stop-app.js?v=4"></script>
+    <script src="/static/first-run.js?v=4"></script>
+</body>
+</html>

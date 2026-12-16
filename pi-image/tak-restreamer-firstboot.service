@@ -1,0 +1,14 @@
+[Unit]
+Description=TAK Video Restreamer first-start setup
+After=docker.service network.target
+Requires=docker.service
+ConditionPathExists=!/opt/tak-video-restreamer/.firstboot-done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/tak-restreamer-firstboot
+RemainAfterExit=yes
+TimeoutStartSec=45min
+
+[Install]
+WantedBy=multi-user.target

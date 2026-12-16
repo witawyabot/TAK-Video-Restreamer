@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quick Start - TAK Video Restreamer</title><style>body{font:16px/1.6 "Segoe UI",system-ui,sans-serif;max-width:900px;margin:0 auto;padding:24px;color:#1b2430;background:#fff}
+h1,h2,h3{line-height:1.25}h2{margin-top:2em;border-bottom:1px solid #d5dbe3;padding-bottom:.25em}code{background:#eef1f5;padding:.1em .35em;border-radius:4px;font:.9em Consolas,monospace;overflow-wrap:anywhere}
+pre{background:#eef1f5;padding:12px;border-radius:6px;overflow:auto}pre code{padding:0;overflow-wrap:normal}table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid #d5dbe3;padding:6px 10px;text-align:left;vertical-align:top}a{color:#1a5fb4}img{max-width:100%}</style></head><body>
+<h1 id="tak-video-restreamer-quick-start">TAK Video Restreamer: Quick Start</h1>
+<h2 id="set-up-on-a-new-computer">Set up on a new computer</h2>
+<p>You need 64-bit Windows 10 or 11. Nothing else has to be installed, and no internet connection is needed.</p>
+<ol>
+<li>Copy <strong>TAK Video Restreamer.zip</strong> to the computer.</li>
+<li>Right-click the zip and choose <strong>Properties</strong>. If there is an <strong>Unblock</strong> box at the bottom, tick it and click <strong>OK</strong>.</li>
+<li>Right-click the zip, choose <strong>Extract All</strong>, and extract to the Desktop. Don't start it from inside the zip.</li>
+<li>Open the <strong>TAK Video Restreamer</strong> folder that has <strong>Start</strong> and <strong>Manuals</strong> in it. You can move that folder anywhere.</li>
+<li>Double-click <strong>Start TAK Video Restreamer</strong>.</li>
+<li>If Windows Firewall asks about <strong>mediamtx</strong> or <strong>python</strong>, click <strong>Allow</strong>. This needs an administrator. Without it, other devices can't send or watch video.</li>
+</ol>
+<p>Run only one copy on a computer at a time.</p>
+<h2 id="start">Start</h2>
+<p>Double-click <strong>Start TAK Video Restreamer</strong>. An icon appears next to the clock, and the web page opens by itself after a few seconds.</p>
+<p>The browser warns about the certificate. Choose <strong>Advanced</strong>, then <strong>Continue</strong>. <a href="#https-and-the-browser-warning">Why, and how to stop it</a>.</p>
+<p>The first time, sign in with <code>admin</code> / <code>changeme</code>. You are asked to choose a new password, and then for the upstream server.</p>
+<h2 id="everyday-use">Everyday use</h2>
+<ul>
+<li><strong>Open the page again:</strong> double-click the icon next to the clock, or go to <code>https://localhost:3000</code>.</li>
+<li><strong>Add or change feeds:</strong> Settings &gt; Video Feeds.</li>
+<li><strong>Watch:</strong> Live Feeds, or Video Wall for several at once.</li>
+<li><strong>Send feeds to another server:</strong> Live Feeds &gt; Upstream server.</li>
+<li><strong>See map markers (CoT) and forward them to a TAK Server:</strong> CoT.</li>
+<li><strong>Find recordings:</strong> Recordings.</li>
+</ul>
+<h2 id="send-video-to-this-computer">Send video to this computer</h2>
+<p>Use one of these addresses in the sending device. Replace <code>COMPUTER-ADDRESS</code> with this computer's address and <code>feed-name</code> with any name.</p>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Address</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SRT</td>
+<td><code>srt://COMPUTER-ADDRESS:8890?streamid=publish:feed-name</code></td>
+</tr>
+<tr>
+<td>RTSP</td>
+<td><code>rtsp://COMPUTER-ADDRESS:8554/feed-name</code></td>
+</tr>
+</tbody>
+</table>
+<p>The feed appears under Live Feeds by itself.</p>
+<h2 id="https-and-the-browser-warning">HTTPS and the browser warning</h2>
+<p>The web page only works over <code>https</code>. A self-signed certificate is made the first time it starts.</p>
+<p><strong>The browser warning.</strong> Browsers warn about every self-signed certificate. The connection is still encrypted. Choose <strong>Advanced</strong>, then <strong>Continue</strong>, or stop the warning on a Windows computer:</p>
+<ol>
+<li>On the web page, go to <strong>Settings</strong>, click <strong>Show advanced settings</strong> and scroll to <strong>HTTPS and Certificates</strong>.</li>
+<li>Click <strong>Download certificate</strong> and copy the file to that computer.</li>
+<li>Double-click it and choose <strong>Install Certificate</strong>, <strong>Current User</strong>, <strong>Place all certificates in the following store</strong>, <strong>Browse</strong>, <strong>Trusted Root Certification Authorities</strong>.</li>
+<li>Finish, then restart the browser. Firefox may still ask once.</li>
+</ol>
+<p><strong>If this restreamer's address changes,</strong> open the same card, check <strong>Addresses people use to open this page</strong>, click <strong>Make Self-Signed Certificate</strong>, and install the new certificate on those computers. To use a certificate from your organization, use <strong>Upload Custom Certificate</strong>. The web page uses a new certificate right away.</p>
+<p>HTTPS covers the web page only. Video sent over RTSP, SRT, RTMP or HLS on port 8888 is not affected. Encrypted RTSP is at <code>rtsps://COMPUTER-ADDRESS:8555/feed-name</code>.</p>
+<h2 id="security-switches">Security switches</h2>
+<p>These are off until you turn them on:
+- <strong>Limit who may send CoT:</strong> CoT &gt; Who may send CoT.
+- <strong>Check the TAK Server's name:</strong> CoT &gt; Forward to a TAK Server, with TLS on.
+- <strong>Encrypt SRT video:</strong> Settings &gt; Show advanced settings &gt; SRT Settings. Every SRT sender and viewer then needs the passphrase.</p>
+<p>Anyone who can reach this computer can watch and send video without signing in. Use it on a VPN or trusted network.</p>
+<p>Lost a signed-in device? Use <strong>Settings &gt; Show advanced settings &gt; Sign Out Everywhere</strong>.</p>
+<h2 id="stop">Stop</h2>
+<p>Double-click <strong>Stop TAK Video Restreamer</strong>, or right-click the icon next to the clock and choose <strong>Stop and exit</strong>. Stopping ends all video for everyone watching, and any recording in progress.</p>
+<h2 id="if-something-is-wrong">If something is wrong</h2>
+<ul>
+<li><strong>The page doesn't open:</strong> wait 30 seconds, then start it again. If it is already running, this just opens the page.</li>
+<li><strong>Still not working:</strong> right-click the icon next to the clock and choose <strong>Show log files</strong>.</li>
+</ul>
+<h2 id="more-manuals">More manuals</h2>
+<ul>
+<li><a href="Raspberry%20Pi%20Guide.html">Raspberry Pi Guide</a></li>
+<li><a href="Full%20Manual.html">Full Manual</a></li>
+<li><a href="Technical%20Reference.html">Technical Reference</a></li>
+</ul>
+</body></html>

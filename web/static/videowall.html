@@ -1,0 +1,637 @@
+<!--
+This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Video Wall — TAK Video Restreamer</title>
+    <script src="/static/socket.io.min.js"></script>
+    <script src="/static/hls.min.js"></script>
+    <script src="/static/klvmap.js?v=3"></script>
+    <!-- Shared UMT visual language (vendored; see umt-shared.README.md).
+         Must load before styles.css, which layers this app on top of it. -->
+    <link rel="stylesheet" href="/static/umt-shared.css">
+    <link rel="stylesheet" href="/static/styles.css">
+    <style>
+        /* Page-level overrides: full-screen layout, no scroll */
+        html, body { height: 100%; overflow: hidden; }
+        .container { height: 100%; max-width: none; padding: 0; gap: 0; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- ═══ APP CHROME — REMOVE WHEN THIS BECOMES A UMT MODULE ═══
+             UMT sub-apps render in an iframe under the shell's ribbon, which
+             supplies the branding and the nav. This masthead is what makes the
+             app standalone; under the shell it would be dropped and <main>
+             promoted. Matching marker in styles.css. -->
+        <header>
+            <div class="header-content">
+                <div class="header-title">
+                    <a href="/" class="header-brand">
+                        <img src="/static/tak_video_restreamer_logo.png" alt="TAK Video Restreamer Logo" class="header-logo">
+                        <div>
+                            <h1>TAK Video Restreamer</h1>
+                        </div>
+                    </a>
+                </div>
+                <nav class="header-nav">
+                    <a href="/" class="nav-link">Live Feeds</a>
+                    <a href="/videowall" class="nav-link active">Video Wall</a>
+                    <a href="/cot" class="nav-link">CoT</a>
+                    <a href="/recordings" class="nav-link">Recordings</a>
+                    <a href="/settings" class="nav-link">Settings</a>
+                    <a href="#" class="nav-link" id="logout-link" style="color: var(--accent-danger);">Log out</a>
+                </nav>
+                <div class="header-actions">
+                    <div class="vw-layout-btns">
+                        <button class="vw-layout-btn active" id="btn-2x2" onclick="setLayout(2, 2)">2×2</button>
+                        <button class="vw-layout-btn" id="btn-3x3" onclick="setLayout(3, 3)">3×3</button>
+                        <button class="vw-layout-btn" id="btn-4x50" onclick="setLayout(4, 50)">4x50</button>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <div class="videowall-grid" id="videowall-grid"></div>
+    </div>
+
+    <script>
+    (function() {
+        let COLS = 2;
+        let CELL_COUNT = COLS * COLS;
+
+        // Per-cell hls.js state
+        const cells = [];
+
+        // Last known stream list
+        let lastStreams = [];
+
+        const STORAGE_KEY = 'vw_state';
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify({
+                    layout: COLS,
+                    cells: cells.map(c => c.select.value)
+                }));
+            } catch {}
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                return raw ? JSON.parse(raw) : null;
+            } catch { return null; }
+        }
+
+        function setLayout(n, m) {
+            // Save current selections
+            const saved = cells.map(c => c.select.value);
+
+            // Destroy all existing cells (and their maps)
+            for (let i = 0; i < cells.length; i++) {
+                destroyCell(i);
+                if (cells[i].map) { cells[i].map.destroy(); cells[i].map = null; }
+            }
+            cells.length = 0;
+
+            COLS = n;
+            CELL_COUNT = n * m;
+
+            // Update grid CSS
+            const grid = document.getElementById('videowall-grid');
+            grid.innerHTML = '';
+            grid.style.gridTemplateColumns = `repeat(${n}, 1fr)`;
+            grid.style.gridTemplateRows = `repeat(${m}, 1fr)`;
+
+            // Update button states
+            document.getElementById('btn-2x2').classList.toggle('active', n === 2);
+            document.getElementById('btn-3x3').classList.toggle('active', n === 3);
+            document.getElementById('btn-4x50').classList.toggle('active', n === 4);
+
+            buildGrid();
+            populateSelects(lastStreams);
+
+            // Restore selections (up to new cell count)
+            for (let i = 0; i < Math.min(saved.length, cells.length); i++) {
+                if (saved[i]) {
+                    cells[i].select.value = saved[i];
+                    if (cells[i].select.value === saved[i]) {
+                        applySelection(i, saved[i]);
+                    }
+                }
+            }
+            saveState();
+        }
+
+        function buildGrid() {
+            const grid = document.getElementById('videowall-grid');
+            for (let i = 0; i < CELL_COUNT; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'vw-cell';
+                cell.innerHTML = `
+                    <div class="vw-cell-bar">
+                        <select class="vw-select" data-cell="${i}">
+                            <option value="">Choose a feed…</option>
+                        </select>
+                    </div>
+                    <div class="vw-video-area">
+                        <video muted playsinline disablepictureinpicture controlslist="nopictureinpicture nodownload noremoteplayback"></video>
+                        <div class="vw-overlay">Choose a feed above</div>
+                        <div class="vw-status"></div>
+                    </div>
+                    <div class="vw-map-area"></div>
+                `;
+                grid.appendChild(cell);
+
+                const select = cell.querySelector('.vw-select');
+                const video = cell.querySelector('video');
+                const overlay = cell.querySelector('.vw-overlay');
+                const status = cell.querySelector('.vw-status');
+
+                const state = { hls: null, mediaRecovery: 0, stallTimer: null, stallHandlers: null, assignedStream: null, waitingForStream: false, selection: '' };
+                const mapArea = cell.querySelector('.vw-map-area');
+                cells.push({ cell, select, video, overlay, status, state, mapArea, map: null });
+
+                select.addEventListener('change', () => { applySelection(i, select.value); saveState(); });
+
+                // Click video area to expand/collapse
+                cell.querySelector('.vw-video-area').addEventListener('click', () => {
+                    cell.classList.toggle('expanded');
+                });
+            }
+        }
+
+        // ---- What a cell shows, chosen in its dropdown ----------------------------
+        //   "name"       video
+        //   "map:name"   the drone's live map (from KLV) instead of video
+        function parseSelection(value) {
+            const m = /^(map):(.*)$/.exec(value || '');
+            return m ? { mode: m[1], name: m[2] } : { mode: value ? 'video' : 'none', name: value || '' };
+        }
+
+        function setCellMap(idx, streamName) {
+            const c = cells[idx];
+            if (streamName && window.KlvMap) {
+                if (!c.map) c.map = new KlvMap(c.mapArea, streamName, { compact: true, maxFitZoom: 17 });
+                else if (c.map.stream !== streamName) c.map.setStream(streamName);
+            } else if (c.map) {
+                c.map.destroy();
+                c.map = null;
+            }
+        }
+
+        function applySelection(idx, value) {
+            const c = cells[idx];
+            const { mode, name } = parseSelection(value);
+            c.state.selection = value || '';
+            c.cell.classList.toggle('map-only', mode === 'map');
+            setCellMap(idx, mode === 'map' ? name : null);
+            if (mode === 'map') {
+                // No video in this cell: stop playback and forget the video assignment
+                destroyCell(idx);
+                c.state.assignedStream = null;
+                c.state.waitingForStream = false;
+            } else {
+                loadCell(idx, name);
+            }
+        }
+
+        // Earlier versions had "video with map below" ("vmap:name", or a per-cell Map
+        // button); those cells now just show the video.
+        function migrateOldSelections(savedCells) {
+            localStorage.removeItem('vw_maps');
+            return (savedCells || []).map(v => (typeof v === 'string' ? v.replace(/^vmap:/, '') : v));
+        }
+
+        function destroyCell(idx, keepOverlay) {
+            const { state, video, overlay, status } = cells[idx];
+            if (state.stallTimer) { clearTimeout(state.stallTimer); state.stallTimer = null; }
+            if (state.stallHandlers) {
+                video.removeEventListener('waiting', state.stallHandlers.waiting);
+                video.removeEventListener('playing', state.stallHandlers.playing);
+                state.stallHandlers = null;
+            }
+            if (state.hls) {
+                state.hls.destroy();
+                state.hls = null;
+            }
+            video.src = '';
+            video.style.display = 'none';
+            if (!keepOverlay) {
+                overlay.textContent = 'Choose a feed above';
+                overlay.className = 'vw-overlay';
+            }
+            status.style.display = 'none';
+            state.mediaRecovery = 0;
+        }
+
+        async function loadCell(idx, streamName) {
+            const wasPlaying = !!(cells[idx].state.hls || cells[idx].video.src);
+            destroyCell(idx, wasPlaying && !!streamName);
+            cells[idx].state.assignedStream = streamName || null;
+            cells[idx].state.waitingForStream = false;
+            if (!streamName) return;
+            cells[idx].overlay.textContent = 'Reconnecting…';
+            cells[idx].overlay.className = 'vw-overlay active';
+
+            const meta = lastStreams.find(s => s.name === streamName);
+            const needsTranscode = !!(meta && meta.needsTranscode);
+
+            let abrRunning = false;
+            try {
+                const resp = await fetch(`/api/streams/${encodeURIComponent(streamName)}/abr/status`);
+                const data = resp.ok ? await resp.json() : {};
+                abrRunning = !!data.running;
+            } catch { /* fall through */ }
+
+            if (needsTranscode && !abrRunning) {
+                const { overlay, video, status } = cells[idx];
+                overlay.textContent = 'Converting video for the browser…';
+                overlay.className = 'vw-overlay active';
+                video.style.display = 'none';
+                status.style.display = 'none';
+                try {
+                    await fetch(`/api/streams/${encodeURIComponent(streamName)}/abr`, { method: 'POST' });
+                } catch {}
+                setTimeout(() => {
+                    _loadCellWithSrc(idx, streamName, `/hls/${encodeURIComponent(streamName)}/master.m3u8`, true);
+                }, 6000);
+                return;
+            }
+
+            const useTranscode = abrRunning || needsTranscode;
+            const src = useTranscode
+                ? `/hls/${encodeURIComponent(streamName)}/master.m3u8`
+                : `/api/hls/proxy/${encodeURIComponent(streamName)}/index.m3u8?videoonly=1`;
+            _loadCellWithSrc(idx, streamName, src, useTranscode);
+        }
+
+        function _loadCellWithSrc(idx, streamName, src, isTranscodeFallback) {
+            const { state, video, overlay, status } = cells[idx];
+            overlay.textContent = 'Connecting…';
+            overlay.className = 'vw-overlay active';
+            video.style.display = 'none';
+
+            if (!Hls.isSupported()) {
+                // Try native (Safari)
+                if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                    video.src = src;
+                    video.style.display = 'block';
+                    overlay.className = 'vw-overlay';
+                    overlay.textContent = '';
+                    video.play().catch(() => {});
+                } else {
+                    overlay.textContent = 'HLS not supported in this browser';
+                    overlay.className = 'vw-overlay error';
+                }
+                return;
+            }
+
+            const hls = new Hls({
+                debug: false,
+                enableWorker: true,
+                lowLatencyMode: true,
+                liveSyncDurationCount: 2,
+                maxBufferLength: 10,
+                backBufferLength: 8,
+                liveBackBufferLength: 8
+            });
+            state.hls = hls;
+
+            hls.loadSource(src);
+            hls.attachMedia(video);
+
+            hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                state.mediaRecovery = 0;
+                video.style.display = 'block';
+                overlay.textContent = '';
+                overlay.className = 'vw-overlay';
+                status.style.display = 'none';
+                // Stall detection: video.waiting fires the moment the player runs out of
+                // buffered data. If playback doesn't resume within 8s, the source is gone.
+                if (state.stallHandlers) {
+                    video.removeEventListener('waiting', state.stallHandlers.waiting);
+                    video.removeEventListener('playing', state.stallHandlers.playing);
+                }
+                const onWaiting = () => {
+                    if (state.stallTimer) return;
+                    state.stallTimer = setTimeout(() => {
+                        state.stallTimer = null;
+                        overlay.textContent = 'Waiting for video…';
+                        overlay.className = 'vw-overlay active';
+                        video.style.display = 'none';
+                        status.style.display = 'none';
+                        if (state.hls) { state.hls.destroy(); state.hls = null; }
+                        setTimeout(() => loadCell(idx, streamName), 3000);
+                    }, 8000);
+                };
+                const onPlaying = () => {
+                    if (state.stallTimer) { clearTimeout(state.stallTimer); state.stallTimer = null; }
+                };
+                state.stallHandlers = { waiting: onWaiting, playing: onPlaying };
+                video.addEventListener('waiting', onWaiting);
+                video.addEventListener('playing', onPlaying);
+                video.play().catch(() => {});
+            });
+
+            hls.on(Hls.Events.ERROR, function(event, data) {
+                if (!data.fatal) return;
+                const httpStatus = data.response && data.response.code;
+                switch (data.type) {
+                    case Hls.ErrorTypes.NETWORK_ERROR:
+                        if (!isTranscodeFallback) {
+                            hls.destroy();
+                            state.hls = null;
+                            video.style.display = 'none';
+                            status.style.display = 'none';
+                            fetch(`/api/streams/${encodeURIComponent(streamName)}/abr/status`)
+                                .then(r => r.ok ? r.json() : {})
+                                .then(s => {
+                                    if (s && s.running) {
+                                        overlay.textContent = 'Waiting for source\u2026';
+                                        overlay.className = 'vw-overlay active';
+                                        setTimeout(() => {
+                                            if (cells[idx].state.assignedStream !== streamName) return;
+                                            loadCell(idx, streamName);
+                                        }, 10000);
+                                    } else {
+                                        overlay.textContent = 'Converting video for the browser…';
+                                        overlay.className = 'vw-overlay active';
+                                        return fetch(`/api/streams/${encodeURIComponent(streamName)}/abr`, { method: 'POST' })
+                                            .then(() => setTimeout(() => {
+                                                if (cells[idx].state.assignedStream !== streamName) return;
+                                                const abrSrc = `/hls/${encodeURIComponent(streamName)}/master.m3u8`;
+                                                _loadCellWithSrc(idx, streamName, abrSrc, true);
+                                            }, 6000));
+                                    }
+                                })
+                                .catch(() => setTimeout(() => loadCell(idx, streamName), 5000));
+                        } else if (httpStatus === 503) {
+                            hls.destroy();
+                            state.hls = null;
+                            overlay.textContent = 'Waiting for source\u2026';
+                            overlay.className = 'vw-overlay active';
+                            video.style.display = 'none';
+                            status.style.display = 'none';
+                            setTimeout(() => {
+                                if (cells[idx].state.assignedStream !== streamName) return;
+                                _loadCellWithSrc(idx, streamName, src, true);
+                            }, 5000);
+                        } else {
+
+                            hls.destroy();
+                            state.hls = null;
+                            overlay.textContent = 'Waiting for source\u2026';
+                            overlay.className = 'vw-overlay active';
+                            video.style.display = 'none';
+                            status.style.display = 'none';
+                            setTimeout(() => {
+                                if (cells[idx].state.assignedStream !== streamName) return;
+                                loadCell(idx, streamName);
+                            }, 10000);
+                        }
+                        break;
+                    case Hls.ErrorTypes.MEDIA_ERROR:
+                        if (state.mediaRecovery < 3) {
+                            state.mediaRecovery++;
+                            hls.recoverMediaError();
+                        } else if (!isTranscodeFallback) {
+                            // Native HLS couldn't decode (e.g. H.265) — start ABR H.264 transcode
+                            hls.destroy();
+                            state.hls = null;
+                            state.mediaRecovery = 0;
+                            overlay.textContent = 'Converting video for the browser…';
+                            overlay.className = 'vw-overlay active';
+                            video.style.display = 'none';
+                            status.style.display = 'none';
+                            fetch(`/api/streams/${encodeURIComponent(streamName)}/abr`, { method: 'POST' })
+                                .then(() => {
+                                    // Give FFmpeg ~6 s to produce the first segment
+                                    setTimeout(() => {
+                                        const abrSrc = `/hls/${encodeURIComponent(streamName)}/master.m3u8`;
+                                        _loadCellWithSrc(idx, streamName, abrSrc, true);
+                                    }, 6000);
+                                })
+                                .catch(() => setTimeout(() => loadCell(idx, streamName), 5000));
+                        } else {
+                            // Already on transcode path — just retry
+                            hls.destroy();
+                            state.hls = null;
+                            state.mediaRecovery = 0;
+                            overlay.textContent = 'Reconnecting…';
+                            overlay.className = 'vw-overlay active';
+                            video.style.display = 'none';
+                            status.style.display = 'none';
+                            setTimeout(() => loadCell(idx, streamName), 5000);
+                        }
+                        break;
+                    default:
+                        hls.destroy();
+                        state.hls = null;
+                        state.mediaRecovery = 0;
+                        overlay.textContent = 'Reconnecting…';
+                        overlay.className = 'vw-overlay active';
+                        video.style.display = 'none';
+                        status.style.display = 'none';
+                        setTimeout(() => loadCell(idx, streamName), 3000);
+                        break;
+                }
+            });
+        }
+
+        // Dropdown: one group per way of showing a feed
+        const OPTION_GROUPS = [
+            { label: 'Video', prefix: '', suffix: '' },
+            { label: 'Map', prefix: 'map:', suffix: ' (map)' },
+        ];
+        function buildOptions(select, names, offline) {
+            while (select.options.length > 1) select.remove(1);
+            select.querySelectorAll('optgroup').forEach(g => g.remove());
+            if (!names.length) return;
+            for (const g of OPTION_GROUPS) {
+                const group = document.createElement('optgroup');
+                group.label = g.label;
+                for (const name of names) {
+                    const opt = document.createElement('option');
+                    opt.value = g.prefix + name;
+                    opt.textContent = name + g.suffix + (offline.has(name) ? ' (offline)' : '');
+                    group.appendChild(opt);
+                }
+                select.appendChild(group);
+            }
+        }
+
+        function populateSelects(streams) {
+            const liveNames = streams.map(s => s.name);
+            const offlineSet = new Set(streams.filter(s => !s.ready).map(s => s.name));
+            cells.forEach(({ select, state, video, overlay, status }, idx) => {
+                const assigned = state.assignedStream;
+                // Keep the cell's own feed in the list even if it has gone away
+                const chosen = parseSelection(state.selection).name;
+                const names = liveNames.slice();
+                const offline = new Set(offlineSet);
+                if (chosen && !names.includes(chosen)) { names.push(chosen); offline.add(chosen); }
+                buildOptions(select, names, offline);
+                select.value = state.selection || '';
+
+                if (!assigned) return;
+                const streamInfo = streams.find(s => s.name === assigned);
+                const streamReady = !!(streamInfo && streamInfo.ready);
+                if (!streamReady && !state.waitingForStream) {
+                    // Source went away — tear down playback, show waiting state
+                    state.waitingForStream = true;
+                    if (state.stallTimer) { clearTimeout(state.stallTimer); state.stallTimer = null; }
+                    if (state.stallHandlers) {
+                        video.removeEventListener('waiting', state.stallHandlers.waiting);
+                        video.removeEventListener('playing', state.stallHandlers.playing);
+                        state.stallHandlers = null;
+                    }
+                    if (state.hls) { state.hls.destroy(); state.hls = null; }
+                    video.src = '';
+                    video.style.display = 'none';
+                    status.style.display = 'none';
+                    overlay.textContent = 'Waiting for video…';
+                    overlay.className = 'vw-overlay active';
+                } else if (streamReady && state.waitingForStream) {
+                    // Source returned — auto-reload
+                    state.waitingForStream = false;
+                    loadCell(idx, assigned);
+                }
+            });
+        }
+
+        async function fetchStreams() {
+            try {
+                const resp = await fetch('/api/streams');
+                if (!resp.ok) return [];
+                return await resp.json();
+            } catch {
+                return [];
+            }
+        }
+
+        async function init() {
+            // Restore saved layout (or default 2x2)
+            const saved = loadState();
+            if (saved && (saved.layout === 2 || saved.layout === 3)) {
+                COLS = saved.layout;
+                CELL_COUNT = COLS * COLS;
+                document.getElementById('btn-2x2').classList.toggle('active', COLS === 2);
+                document.getElementById('btn-3x3').classList.toggle('active', COLS === 3);
+            }
+
+            // Set initial grid dimensions
+            const grid = document.getElementById('videowall-grid');
+            grid.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+            grid.style.gridTemplateRows = `repeat(${COLS}, 1fr)`;
+
+            buildGrid();
+            lastStreams = await fetchStreams();
+            populateSelects(lastStreams);
+
+            // Restore saved cell assignments
+            if (saved && saved.cells) {
+                const savedCells = migrateOldSelections(saved.cells);
+                for (let i = 0; i < Math.min(savedCells.length, cells.length); i++) {
+                    const value = savedCells[i];
+                    const name = parseSelection(value).name;
+                    if (value && lastStreams.find(s => s.name === name)) {
+                        cells[i].select.value = value;
+                        applySelection(i, value);
+                    }
+                }
+                saveState();
+            }
+
+            // "Open in Video Wall" from the Live Feeds page: ?stream=<name>
+            const wanted = new URLSearchParams(location.search).get('stream');
+            if (wanted && !cells.some(c => parseSelection(c.state.selection).name === wanted)) {
+                const slot = cells.findIndex(c => !c.state.selection);
+                const idx = slot >= 0 ? slot : 0;
+                cells[idx].state.selection = wanted;
+                populateSelects(lastStreams);   // adds the feed to the list if it isn't there
+                applySelection(idx, wanted);
+                saveState();
+                history.replaceState(null, '', '/videowall');
+            }
+
+            // Real-time stream list updates via WebSocket events
+            const refreshStreams = async () => {
+                lastStreams = await fetchStreams();
+                populateSelects(lastStreams);
+            };
+            try {
+                const socket = io({ transports: ['websocket', 'polling'] });
+                socket.on('message', (msg) => {
+                    const t = msg && msg.type;
+                    if (t === 'stream_created' || t === 'stream_deleted' ||
+                        t === 'stream_stopped' || t === 'pull_stream_started') {
+                        refreshStreams();
+                    }
+                });
+            } catch (e) { /* socket.io unavailable, fallback poll covers it */ }
+            // Fallback poll every 30s in case WS events are missed
+            setInterval(refreshStreams, 30000);
+        }
+
+        // Official hls.js workaround (issues #5306, #7127):
+        // stopLoad() on hide prevents Chrome/Firefox from pausing playback due to
+        // MSE duration updates in background tabs. On return, restart from live edge.
+        document.addEventListener('visibilitychange', () => {
+            cells.forEach(({ state, video }) => {
+                if (!state.hls) return;
+                if (document.hidden) {
+                    state.hls.stopLoad();
+                } else {
+                    state.hls.startLoad(-1);
+                    setTimeout(() => {
+                        if (state.hls && state.hls.liveSyncPosition != null) {
+                            video.currentTime = state.hls.liveSyncPosition;
+                        }
+                        video.play().catch(() => {});
+                    }, 100);
+                }
+            });
+        });
+        window.addEventListener('focus', () => {
+            cells.forEach(({ state, video }) => {
+                if (!state.hls) return;
+                state.hls.startLoad(-1);
+                setTimeout(() => {
+                    if (state.hls && state.hls.liveSyncPosition != null) {
+                        video.currentTime = state.hls.liveSyncPosition;
+                    }
+                    video.play().catch(() => {});
+                }, 100);
+            });
+        });
+
+        // Logout handler
+        document.addEventListener('DOMContentLoaded', () => {
+            const logoutLink = document.getElementById('logout-link');
+            if (logoutLink) {
+                logoutLink.addEventListener('click', async (e) => {
+                    e.preventDefault();
+                    try { await fetch('/api/auth/logout', { method: 'POST' }); } catch {}
+                    window.location.href = '/login';
+                });
+            }
+        });
+
+        window.setLayout = setLayout;
+
+        init();
+    })();
+    </script>
+    <script src="/static/stop-app.js?v=4"></script>
+    <script src="/static/first-run.js?v=4"></script>
+</body>
+</html>

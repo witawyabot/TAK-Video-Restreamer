@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# TAK Video Restreamer control command (installed by install.sh or the Pi image).
+# @DIR@ and @COMPOSE@ are filled in when it is installed.
+DIR="@DIR@"
+COMPOSE="@COMPOSE@"
+SELF="$(readlink -f "$0")"
+cd "$DIR" || exit 1
+[ "$(id -u)" -eq 0 ] || exec sudo "$SELF" "$@"
+
+port() { p=$(grep -E '^PORT=' .env 2>/dev/null | tail -1 | cut -d= -f2); echo "${p:-3000}"; }
+
+case "${1:-}" in
+  start)   $COMPOSE up -d ;;
+  stop)    $COMPOSE stop ;;
+  restart) $COMPOSE restart ;;
+  status)  $COMPOSE ps
+           if [ -f .firstboot-running ]; then echo; echo "First-start setup is still running (loading the program) - give it a few minutes."; fi ;;
+  logs)    $COMPOSE logs -f --tail=200 ;;
+  update)  $COMPOSE build && $COMPOSE up -d ;;
+  url)     ip -o -4 addr show up | awk '{split($4,a,"/"); print $2, a[1]}' \
+             | grep -Ev '^(lo|docker[0-9]*|veth[^ ]*|br-[^ ]*) ' \
+             | while read -r n a; do echo "https://$a:$(port)   ($n)"; done
+           echo "https://$(hostname).local:$(port)" ;;
+  reset-password)
+           rm -f data/admin_password.json && $COMPOSE restart && echo "Password reset - sign in with admin / changeme and choose a new one." ;;
+  export-image)
+           docker save tak-video-restreamer:latest | gzip > "${2:-tak-video-restreamer-image.tar.gz}" \
+             && echo "Saved. Put it next to install.sh on a machine without internet." ;;
+  uninstall)
+           read -r -p "Remove TAK Video Restreamer (containers and image)? [y/N] " a; [ "${a,,}" = y ] || exit 0
+           $COMPOSE down --rmi all
+           read -r -p "Also delete $DIR, including recordings and settings? [y/N] " a
+           [ "${a,,}" = y ] && { cd /; rm -rf "$DIR"; }
+           rm -f "$SELF"; echo "Removed." ;;
+  *) echo "Usage: tak-restreamer {start|stop|restart|status|logs|url|update|reset-password|export-image|uninstall}" ;;
+esac

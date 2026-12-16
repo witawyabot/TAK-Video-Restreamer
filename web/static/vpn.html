@@ -1,0 +1,312 @@
+<!--
+This material is based upon work supported by the United States Air Force under contract number FA8750-24-S-B079 (Prime Contractor Smart Information Flow Technologies (SIFT)).  Any opinions, findings and conclusions or recommendations expressed in this material are those of the author(s) and do not necessarily reflect the views of the United States Air Force.
+ Copyright (c) 2026 RTX BBN Technologies. Licensed to US Government with unlimited rights.
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+This is distributed in the hope that it will be useful, but without any warranty, without even the implied warranty of merchantability or fitness for a particular purpose.  See the GNU General Public License for more details. https://www.gnu.org/licenses/
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VPN - Video Restreamer</title>
+    <link rel="stylesheet" href="/static/umt-shared.css">
+    <link rel="stylesheet" href="/static/styles.css">
+    <style>
+        .vpn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1rem; }
+        .vpn-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+        .vpn-head h2 { margin: 0; }
+        .vpn-pill { padding: .2rem .65rem; border-radius: 999px; font-size: .8rem; font-weight: 600;
+                    border: 1px solid var(--border-color); color: var(--text-secondary); white-space: nowrap; }
+        .vpn-pill.connected { color: var(--accent-success); border-color: var(--accent-success); }
+        .vpn-pill.connecting, .vpn-pill.waiting { color: var(--accent-warning); border-color: var(--accent-warning); }
+        .vpn-pill.error { color: var(--accent-danger); border-color: var(--accent-danger); }
+        .vpn-about { color: var(--text-secondary); font-size: .88rem; margin: .5rem 0 .75rem; }
+        .vpn-msg { margin: .5rem 0; font-size: .92rem; }
+        .vpn-msg.error { color: var(--accent-danger); }
+        .vpn-facts { font-size: .85rem; color: var(--text-secondary); margin: .4rem 0; line-height: 1.6; }
+        .vpn-facts b { color: var(--text-primary); font-weight: 600; }
+        .vpn-facts code { user-select: all; }
+        .vpn-actions { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .75rem; }
+        .vpn-form { margin-top: .75rem; border-top: 1px solid var(--border-color); padding-top: .75rem; }
+        .vpn-form textarea { width: 100%; min-height: 9rem; font-family: ui-monospace, Consolas, monospace;
+                             font-size: .8rem; box-sizing: border-box; }
+        .vpn-form input[type=text], .vpn-form input[type=password] { width: 100%; box-sizing: border-box; }
+        .vpn-two { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .5rem; }
+        .vpn-warn { color: var(--accent-warning); font-size: .85rem; margin-top: .5rem; }
+        .vpn-err { color: var(--accent-danger); font-size: .88rem; margin-top: .5rem; }
+        .vpn-log { max-height: 14rem; overflow: auto; background: rgba(0,0,0,.3); padding: .5rem; border-radius: 6px;
+                   font-family: ui-monospace, Consolas, monospace; font-size: .72rem; white-space: pre-wrap;
+                   color: var(--text-secondary); margin-top: .5rem; }
+        .vpn-link { background: none; border: none; color: var(--accent-secondary); cursor: pointer; padding: 0;
+                    font-size: .82rem; text-decoration: underline; }
+        #vpn-banner { display: none; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <div class="header-content">
+                <div class="header-title">
+                    <a href="/" class="header-brand">
+                        <img src="/static/tak_video_restreamer_logo.png" alt="TAK Video Restreamer Logo" class="header-logo">
+                        <div><h1>TAK Video Restreamer</h1></div>
+                    </a>
+                </div>
+                <nav class="header-nav">
+                    <a href="/" class="nav-link">Live Feeds</a>
+                    <a href="/videowall" class="nav-link">Video Wall</a>
+                    <a href="/cot" class="nav-link">CoT</a>
+                    <a href="/recordings" class="nav-link">Recordings</a>
+                    <a href="/settings" class="nav-link">Settings</a>
+                    <a href="/vpn" class="nav-link active">VPN</a>
+                    <a href="#" class="nav-link" id="logout-link" style="color: var(--accent-danger);">Log out</a>
+                </nav>
+            </div>
+        </header>
+
+        <main class="main-layout">
+            <section class="card">
+                <h2 style="margin-top:0">VPN connections</h2>
+                <p style="color: var(--text-secondary); font-size: .92rem; margin: 0;">
+                    Connect this restreamer to your VPN by pasting the configuration your VPN administrator or
+                    provider gave you. It connects right away, reconnects by itself, and comes back after a restart.
+                    You can use more than one at a time.
+                </p>
+                <p id="vpn-banner" class="vpn-err"></p>
+            </section>
+            <div class="vpn-grid" id="vpn-grid"></div>
+        </main>
+    </div>
+
+    <script>
+    (function () {
+        const INFO = {
+            wireguard: {
+                about: 'Paste a WireGuard configuration (.conf file) - the text that starts with [Interface].',
+                placeholder: '[Interface]\nPrivateKey = ...\nAddress = 10.0.0.5/32\n\n[Peer]\nPublicKey = ...\nEndpoint = vpn.example.com:51820\nAllowedIPs = 10.0.0.0/24',
+                accept: '.conf,.txt',
+            },
+            openvpn: {
+                about: 'Paste an OpenVPN profile (.ovpn file). If your VPN asks for a user name and password, enter them too.',
+                placeholder: 'client\ndev tun\nremote vpn.example.com 1194\n<ca>\n-----BEGIN CERTIFICATE-----\n...',
+                accept: '.ovpn,.conf,.txt',
+            },
+            zerotier: {
+                about: 'Enter the 16-character ZeroTier network ID. After connecting, approve this device in ZeroTier Central.',
+                placeholder: 'e.g. 8056c2e21c000001',
+                accept: '.txt',
+                short: true,
+            },
+            warp: {
+                about: 'Paste the Cloudflare WARP / Zero Trust mdm.xml file from your administrator. ' +
+                       'Needs 64-bit Raspberry Pi OS.',
+                placeholder: '<dict>\n  <key>organization</key>\n  <string>yourteam</string>\n  <key>auth_client_id</key>\n  <string>....access</string>\n  <key>auth_client_secret</key>\n  <string>...</string>\n</dict>',
+                accept: '.xml,.txt',
+            },
+        };
+        const PILL = { connected: 'Connected', connecting: 'Connecting…', waiting: 'Needs approval', error: 'Problem',
+                       off: 'Off', unavailable: 'Not installed', unknown: 'Unknown' };
+        const open = {};      // which cards have the paste form / log open
+        const drafts = {};    // text typed into a card's form, kept across refreshes
+        let last = null;
+
+        function el(tag, attrs, ...kids) {
+            const e = document.createElement(tag);
+            for (const [k, v] of Object.entries(attrs || {})) {
+                if (k === 'class') e.className = v;
+                else if (k === 'text') e.textContent = v;
+                else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+                else e.setAttribute(k, v);
+            }
+            for (const c of kids) if (c) e.append(c);
+            return e;
+        }
+        function fmtBytes(n) {
+            if (!n) return '0 B';
+            const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0;
+            while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+            return n.toFixed(i ? 1 : 0) + ' ' + u[i];
+        }
+        async function api(method, url, body) {
+            const r = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
+                                         body: body ? JSON.stringify(body) : undefined });
+            if (r.status === 401) { location.href = '/login'; throw new Error('Signed out'); }
+            const j = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(j.error || ('Error ' + r.status));
+            return j;
+        }
+
+        function facts(k) {
+            const lines = [];
+            const s = k.summary || {}, st = k.status || {}, d = st.details || {};
+            const add = (label, value) => { if (value) lines.push([label, value]); };
+            if (k.kind === 'wireguard') {
+                add('Address', (s.address || []).join(', '));
+                add('Server', (s.endpoint || []).join(', '));
+                add('Routes', s.full_tunnel ? 'All internet traffic goes through this VPN' : (s.allowed_ips || []).join(', '));
+                if (d.last_handshake_s !== undefined) add('Last contact', d.last_handshake_s + ' s ago');
+                if (d.received_bytes || d.sent_bytes) add('Traffic', '↓ ' + fmtBytes(d.received_bytes) + '  ↑ ' + fmtBytes(d.sent_bytes));
+            } else if (k.kind === 'openvpn') {
+                add('Server', (s.remotes || []).join(', '));
+                if (s.needs_auth) add('Sign-in', s.credentials_saved ? 'User name and password saved' : 'User name and password needed');
+            } else if (k.kind === 'zerotier') {
+                add('Network', s.network_id + (d.network_name ? ' (' + d.network_name + ')' : ''));
+                add('This device', d.node_id);
+            } else if (k.kind === 'warp') {
+                add('Organization', d.organization || s.organization);
+                add('Mode', s.service_mode);
+                add('Sign-in', s.service_token ? 'Service token in file' : 'No service token in file');
+                add('This device', d.device_id);
+            }
+            add('Adapter', st.interface);
+            add('VPN address', (st.addresses || []).join(', '));
+            if (!lines.length) return null;
+            const box = el('div', { class: 'vpn-facts' });
+            lines.forEach(([l, v], i) => {
+                if (i) box.append(el('br'));
+                box.append(el('span', { text: l + ': ' }), (l === 'This device' || l === 'VPN address')
+                    ? el('code', { text: v }) : el('b', { text: v }));
+            });
+            return box;
+        }
+
+        function form(k) {
+            const info = INFO[k.kind];
+            const box = el('div', { class: 'vpn-form' });
+            const ta = info.short ? el('input', { type: 'text', placeholder: info.placeholder, spellcheck: 'false' })
+                                  : el('textarea', { placeholder: info.placeholder, spellcheck: 'false', autocomplete: 'off' });
+            box.append(ta);
+            let user, pass;
+            if (k.kind === 'openvpn') {
+                user = el('input', { type: 'text', placeholder: 'User name (if needed)', autocomplete: 'off' });
+                pass = el('input', { type: 'password', placeholder: 'Password (if needed)', autocomplete: 'new-password' });
+                box.append(el('div', { class: 'vpn-two' }, user, pass));
+                if (k.summary && k.summary.credentials_saved)
+                    box.append(el('small', { style: 'color:var(--text-muted)', text: 'Leave these empty to keep the saved user name and password.' }));
+            }
+            // Keep what was typed when the page refreshes the card (every few seconds)
+            const d = drafts[k.kind] || (drafts[k.kind] = {});
+            ta.value = d.config || '';
+            if (user) { user.value = d.user || ''; pass.value = d.pass || ''; }
+            const keep = () => { d.config = ta.value; if (user) { d.user = user.value; d.pass = pass.value; } };
+            [ta, user, pass].forEach(i => i && i.addEventListener('input', keep));
+            const file = el('input', { type: 'file', accept: info.accept, style: 'display:none' });
+            file.addEventListener('change', async () => {
+                const f = file.files[0]; if (!f) return;
+                if (f.size > 256 * 1024) { err.textContent = 'That file is too large to be a VPN configuration.'; return; }
+                ta.value = (await f.text()).trim(); file.value = ''; keep();
+            });
+            const err = el('div', { class: 'vpn-err' });
+            const warn = el('div', { class: 'vpn-warn' });
+            const save = el('button', { class: 'btn btn-primary', text: 'Save and connect' });
+            save.addEventListener('click', async () => {
+                err.textContent = ''; warn.textContent = '';
+                save.disabled = true; save.textContent = 'Saving…';
+                try {
+                    const body = { config: ta.value };
+                    if (user) { body.username = user.value; body.password = pass.value; }
+                    const r = await api('PUT', '/api/vpn/' + k.kind, body);
+                    open[k.kind + ':form'] = false;
+                    delete drafts[k.kind];
+                    if (r.warnings && r.warnings.length) open[k.kind + ':warn'] = r.warnings;
+                    await refresh();
+                } catch (e) {
+                    err.textContent = e.message;
+                } finally { save.disabled = false; save.textContent = 'Save and connect'; }
+            });
+            const actions = el('div', { class: 'vpn-actions' }, save,
+                el('button', { class: 'btn btn-secondary', text: 'Load from file…', onclick: () => file.click() }), file);
+            if (k.configured) actions.append(el('button', { class: 'btn btn-secondary', text: 'Cancel',
+                onclick: () => { open[k.kind + ':form'] = false; delete drafts[k.kind]; render(last); } }));
+            box.append(actions, err, warn);
+            return box;
+        }
+
+        function card(k) {
+            const info = INFO[k.kind], st = k.status || {};
+            const state = k.configured ? (k.enabled ? (st.state || 'unknown') : 'off') : (st.state === 'unavailable' ? 'unavailable' : 'off');
+            const c = el('section', { class: 'card', id: 'vpn-' + k.kind });
+            c.append(el('div', { class: 'vpn-head' }, el('h2', { text: k.label }),
+                el('span', { class: 'vpn-pill ' + state, text: k.configured || state === 'unavailable' ? PILL[state] || state : 'Not set up' })));
+            c.append(el('p', { class: 'vpn-about', text: info.about }));
+
+            if (k.configured && k.enabled && st.message)
+                c.append(el('div', { class: 'vpn-msg' + (state === 'error' ? ' error' : ''), text: st.message }));
+            if (k.configured && !k.enabled) c.append(el('div', { class: 'vpn-msg', text: 'Saved, but turned off.' }));
+            if (k.summary && k.summary.invalid) c.append(el('div', { class: 'vpn-msg error', text: 'The saved configuration is no longer valid - paste it again.' }));
+            if (k.configured) { const f = facts(k); if (f) c.append(f); }
+            const warns = open[k.kind + ':warn'];
+            if (warns) c.append(el('div', { class: 'vpn-warn', text: 'Saved. Note: ' + warns.join(' ') }));
+
+            if (k.configured) {
+                const acts = el('div', { class: 'vpn-actions' });
+                if (k.enabled) acts.append(el('button', { class: 'btn btn-secondary', text: 'Disconnect', onclick: () => act('POST', k.kind + '/disconnect') }));
+                else acts.append(el('button', { class: 'btn btn-primary', text: 'Connect', onclick: () => act('POST', k.kind + '/connect') }));
+                if (k.enabled && (state === 'error' || state === 'connecting'))
+                    acts.append(el('button', { class: 'btn btn-secondary', text: 'Retry now', onclick: () => act('POST', k.kind + '/connect') }));
+                if (!open[k.kind + ':form']) acts.append(el('button', { class: 'btn btn-secondary', text: 'Replace configuration',
+                    onclick: () => { open[k.kind + ':form'] = true; render(last); } }));
+                acts.append(el('button', { class: 'btn btn-secondary', style: 'color:var(--accent-danger)', text: 'Remove',
+                    onclick: () => { if (confirm('Disconnect and forget this ' + k.label + ' configuration?')) act('DELETE', k.kind); } }));
+                c.append(acts);
+            }
+            if (state !== 'unavailable' && (!k.configured || open[k.kind + ':form'])) c.append(form(k));
+
+            if ((st.log || []).length) {
+                const showing = !!open[k.kind + ':log'];
+                c.append(el('div', { style: 'margin-top:.6rem' }, el('button', { class: 'vpn-link', text: showing ? 'Hide details' : 'Show details',
+                    onclick: () => { open[k.kind + ':log'] = !showing; render(last); } })));
+                if (showing) { const lg = el('div', { class: 'vpn-log', text: st.log.join('\n') }); c.append(lg); }
+            }
+            return c;
+        }
+
+        async function act(method, path) {
+            try { await api(method, '/api/vpn/' + path); delete open[path.split('/')[0] + ':warn']; await refresh(); }
+            catch (e) { alert(e.message); }
+        }
+
+        function render(data) {
+            if (!data) return;
+            // Don't rebuild a card while someone is typing in it
+            const active = document.activeElement;
+            const typingIn = active && active.closest && active.closest('.vpn-form') && active.closest('section.card');
+            const banner = document.getElementById('vpn-banner');
+            if (!data.available) {
+                banner.textContent = 'VPN setup is part of the Raspberry Pi / Linux install. On this computer, use your VPN\'s own app.';
+                banner.style.display = 'block';
+            } else if (!data.agent_running) {
+                banner.textContent = 'The VPN manager is not running, so nothing can connect right now. On the Pi, run: tak-restreamer restart';
+                banner.style.display = 'block';
+            } else banner.style.display = 'none';
+            const grid = document.getElementById('vpn-grid');
+            for (const k of data.kinds) {
+                const old = document.getElementById('vpn-' + k.kind);
+                if (old && typingIn === old) continue;
+                const fresh = card(k);
+                if (old) {
+                    const lg = old.querySelector('.vpn-log'), top = lg ? lg.scrollTop : null;
+                    old.replaceWith(fresh);
+                    const nl = fresh.querySelector('.vpn-log'); if (nl && top !== null) nl.scrollTop = top;
+                } else grid.append(fresh);
+            }
+        }
+
+        async function refresh() {
+            try { last = await api('GET', '/api/vpn'); render(last); } catch (e) { /* keep last view */ }
+        }
+
+        document.getElementById('logout-link').addEventListener('click', (e) => {
+            e.preventDefault();
+            fetch('/api/auth/logout', { method: 'POST' }).finally(() => { window.location.href = '/login'; });
+        });
+        refresh();
+        setInterval(refresh, 3000);
+    })();
+    </script>
+    <script src="/static/stop-app.js?v=4"></script>
+    <script src="/static/first-run.js?v=4"></script>
+</body>
+</html>
