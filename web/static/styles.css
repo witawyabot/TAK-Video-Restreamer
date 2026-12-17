@@ -1961,29 +1961,6 @@ header h1 {
     gap: 1.5rem;
 }
 
-.footer-logos {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3rem;
-    flex-wrap: wrap;
-}
-
-.footer-logo {
-    width: auto;
-    object-fit: contain;
-    opacity: 0.9;
-    transition: opacity 0.2s ease;
-}
-
-
-.footer-logo-sift {
-    height: 55px;
-}
-
-.footer-logo:hover {
-    opacity: 1;
-}
 
 .footer-license {
     color: var(--text-secondary);
@@ -1992,9 +1969,6 @@ header h1 {
 }
 
 @media (max-width: 768px) {
-    .footer-logos {
-        gap: 2rem;
-    }
     
     .footer {
         padding: 1.5rem 0;
