@@ -3141,7 +3141,7 @@ On Windows, `localhost` may resolve to `::1` (IPv6) before `127.0.0.1` (IPv4). I
 
 ## License
 
-This is a modified version of [TAK Video Restreamer by RTX BBN Technologies](https://github.com/raytheonbbn/tak-video-restreamer), last changed on 16 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for the changes and the other software used. Everyone who uses the web page can download the source code there (`/source`).
+This is a modified version of [TAK Video Restreamer by RTX BBN Technologies](https://github.com/raytheonbbn/tak-video-restreamer), last changed on 21 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for the changes and the other software used. Everyone who uses the web page can download the source code there (`/source`).
 
 The notice of the original version:
 
