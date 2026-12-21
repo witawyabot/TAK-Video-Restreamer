@@ -11,9 +11,9 @@ again once nobody has asked for that feed for a little while. Every viewer of
 the same feed shares that one reader.
 """
 from flask import Blueprint, jsonify
+from app.utils.names import plain_name
 import logging
 import os
-import re
 import subprocess
 import threading
 import time
@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 
 telemetry_bp = Blueprint('telemetry', __name__)
 
-_NAME_RE = re.compile(r'^[A-Za-z0-9_.\-]{1,64}$')
 _IDLE_STOP_SECS = 20      # stop reading a feed nobody has looked at for this long
 _NO_KLV_AFTER_SECS = 12   # say "no map data" if nothing decodes for this long
 _TRACK_POINTS = 600
@@ -230,7 +229,7 @@ _readers_lock = threading.Lock()
 
 @telemetry_bp.route('/api/telemetry/<stream>', methods=['GET'])
 def get_telemetry(stream):
-    if not _NAME_RE.match(stream):
+    if not plain_name(stream):
         return jsonify({'error': 'Invalid feed name'}), 400
     with _readers_lock:
         reader = _readers.get(stream)

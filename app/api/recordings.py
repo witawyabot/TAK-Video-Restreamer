@@ -24,7 +24,7 @@ from app.state import active_recordings, thumbnail_executor, post_processing_que
 from app.api.settings import server_settings
 from app.utils.codec_detection import detect_stream_codec, analyze_recording
 from app.utils.thumbnail import generate_thumbnail
-from app.utils.names import valid_feed_name
+from app.utils.names import inside, plain_name, valid_feed_name
 from app.services.srt import key_param
 from app.websocket.broadcast import broadcast
 
@@ -32,19 +32,11 @@ logger = logging.getLogger(__name__)
 
 recordings_bp = Blueprint('recordings', __name__)
 
-# Stream name validation regex - only safe characters
-STREAM_NAME_PATTERN = re.compile(r'^[a-zA-Z0-9_-]+$')
-
 # Codec detection cache: avoid a full ffprobe round-trip on every recording
 # start for the same active stream (common when re-recording after a stop).
 # Format: {stream_name: {'info': stream_info, 'url': str, 'options': list, 'expires': float}}
 _codec_cache: dict = {}
 _CODEC_CACHE_TTL = 30  # seconds
-
-
-def validate_stream_name(stream_name: str) -> bool:
-    """Validate stream name contains only safe characters"""
-    return bool(STREAM_NAME_PATTERN.match(stream_name)) and len(stream_name) <= 64
 
 
 def validate_filename(filename: str) -> bool:
@@ -62,12 +54,7 @@ def validate_filename(filename: str) -> bool:
 
 def validate_path_within_streams_dir(file_path: str) -> bool:
     """Ensure resolved path is within STREAMS_DIR"""
-    try:
-        resolved = Path(file_path).resolve()
-        streams_dir_resolved = Path(STREAMS_DIR).resolve()
-        return resolved.is_relative_to(streams_dir_resolved)
-    except (ValueError, RuntimeError):
-        return False
+    return inside(file_path, STREAMS_DIR)
 
 
 def recording_path(stream_name: str, filename: str):
@@ -95,7 +82,7 @@ def start_recording(stream_name):
     """
     try:
         # Validate stream name
-        if not validate_stream_name(stream_name):
+        if not plain_name(stream_name, dots=False):
             return jsonify({'error': 'Invalid stream name. Only alphanumeric, hyphens, and underscores allowed.'}), 400
         
         # Check for copy mode (skip re-encoding for H.264 sources)
@@ -554,7 +541,7 @@ def list_recordings():
                 
                 # Check if this file is currently being recorded
                 is_recording = False
-                for rec_name, rec_info in active_recordings.items():
+                for rec_info in active_recordings.values():
                     if rec_info.get('file') == file_path:
                         is_recording = True
                         break
@@ -586,7 +573,7 @@ def download_recording(stream_name, filename):
     """Download a recording file"""
     try:
         # Validate stream name and filename for security
-        if not validate_stream_name(stream_name):
+        if not plain_name(stream_name, dots=False):
             return jsonify({'error': 'Invalid stream name'}), 400
         if not validate_filename(filename):
             return jsonify({'error': 'Invalid filename'}), 400
@@ -613,7 +600,7 @@ def get_thumbnail(stream_name, filename):
     """Get thumbnail for a recording"""
     try:
         # Validate stream name and filename
-        if not validate_stream_name(stream_name):
+        if not plain_name(stream_name, dots=False):
             return jsonify({'error': 'Invalid stream name'}), 400
         if '..' in filename or '/' in filename or '\\' in filename:
             return jsonify({'error': 'Invalid filename'}), 400
@@ -679,7 +666,7 @@ def delete_recording(stream_name, filename):
     """Delete a recording and its thumbnail"""
     try:
         # Validate stream name and filename
-        if not validate_stream_name(stream_name):
+        if not plain_name(stream_name, dots=False):
             return jsonify({'error': 'Invalid stream name'}), 400
         if not validate_filename(filename):
             return jsonify({'error': 'Invalid filename'}), 400
@@ -740,7 +727,7 @@ def bulk_delete_recordings():
                 continue
             
             # Validate stream name and filename
-            if not validate_stream_name(stream_name):
+            if not plain_name(stream_name, dots=False):
                 errors.append(f'Invalid stream name: {stream_name}')
                 continue
             if not validate_filename(filename):

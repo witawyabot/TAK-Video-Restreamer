@@ -50,7 +50,6 @@ class SRTStreamBuffer:
         self.buffer = deque(maxlen=max_buffer_size * 30)  # ~30fps assumption
         self.is_running = False
         self.process = None
-        self.last_packet_time = time.time()
         self.reconnect_delay = 2  # Start with 2 second delay
         self.max_reconnect_delay = 30
         self.total_reconnects = 0

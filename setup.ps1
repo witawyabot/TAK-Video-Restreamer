@@ -207,7 +207,7 @@ try {
         & $VenvPython -m pip install -r $Requirements @pipSrc --disable-pip-version-check
         if ($LASTEXITCODE -ne 0) { throw "pip install -r requirements.txt failed. See output above." }
 
-        & $VenvPython -c "import flask, flask_socketio, flask_cors, flask_login, flask_limiter, eventlet, requests, klvdata, gunicorn; print('imports ok')"
+        & $VenvPython -c "import flask, flask_socketio, flask_cors, flask_login, flask_limiter, eventlet, requests, gunicorn; print('imports ok')"
         if ($LASTEXITCODE -ne 0) { throw "Installed packages failed to import." }
         Write-Ok "All Python packages installed and importable"
     }

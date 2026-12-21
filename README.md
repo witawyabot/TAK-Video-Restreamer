@@ -2324,8 +2324,7 @@ environment:
   # - SECRET_KEY=your-secret     # Flask session secret (auto-generated if omitted)
   - ENABLE_GPU_ENCODING=1        # Optional: Enable NVIDIA GPU encoding
   # - AUTO_GENERATE_CERTS=true   # Optional: auto-generate self-signed TLS certs on startup
-  # - HLS_LOW_LATENCY_MODE=true  # Optional: enable low-latency HLS (shorter segments)
-  # - CORS_ORIGINS=https://dashboard.example.com  # Other web sites that may use the API from a browser
+    # - CORS_ORIGINS=https://dashboard.example.com  # Other web sites that may use the API from a browser
   # - HLS_CONVERT_MAX=4          # How many FEED_hls conversions may run at once
 ```
 
@@ -3098,7 +3097,6 @@ Check the FFmpeg log at `data/logs/ffmpeg/{stream}.log`. Common causes:
 | `HLS_OUTPUT_DIR` | `/opt/app/hls` | Directory for HLS segments/playlists |
 | `HLS_SEGMENT_DURATION` | `2` | Segment duration in seconds |
 | `HLS_LIST_SIZE` | `10` | Number of segments in playlist |
-| `HLS_LOW_LATENCY_MODE` | `false` | Enable low-latency HLS (shorter segments, faster start) |
 | `FFMPEG_LOG_DIR` | `$LOGS_DIR/ffmpeg` | FFmpeg stderr log directory |
 | `LOGS_DIR` | `/opt/app/logs` | Application log directory |
 

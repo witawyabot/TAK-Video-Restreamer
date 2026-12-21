@@ -37,7 +37,6 @@ class KlvAsyncFixer:
         self._rest = b''
         self._pmt_pids = set()
         self._klv_pids = set()
-        self._pmt_cache = {}   # original packet bytes (minus CC) -> rewritten section payload
 
     # -- public ---------------------------------------------------------------
     def feed(self, data):

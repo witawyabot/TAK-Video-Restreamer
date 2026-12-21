@@ -8,6 +8,7 @@ This is distributed in the hope that it will be useful, but without any warranty
 Utils API Blueprint - Utility endpoints (transcode, test patterns, etc.)
 """
 from flask import Blueprint, request, jsonify
+from app.utils.names import plain_name
 from pathlib import Path
 import subprocess
 import threading
@@ -204,7 +205,6 @@ def start_transcode():
                     # Small delay to avoid busy waiting
                     time.sleep(0.1)
                 
-                stdout = ''.join(stdout_lines)
                 stderr = ''.join(stderr_lines)
                 
                 duration = time.time() - active_transcodes[transcode_id]['startTime']
@@ -420,8 +420,6 @@ def cancel_transcode(transcode_id):
         return jsonify({'error': str(e)}), 500
 
 
-_VALIDATE_STREAM_NAME_RE = re.compile(r'^[a-zA-Z0-9_-]+$')
-
 # utils/ holds the standalone CLI tools; put it on the path once so the stream
 # validator can be imported by name from the request handler below.
 _UTILS_DIR = str(Path(__file__).resolve().parent.parent.parent / 'utils')
@@ -457,7 +455,7 @@ def validate_stream():
             return jsonify({'error': 'window must be an integer between 1 and 60'}), 400
 
         if stream_name:
-            if not isinstance(stream_name, str) or len(stream_name) > 64 or not _VALIDATE_STREAM_NAME_RE.match(stream_name):
+            if not plain_name(stream_name, dots=False):
                 return jsonify({'error': 'Invalid stream name'}), 400
             target = f'rtsp://localhost:8554/{stream_name}'
         else:

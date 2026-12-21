@@ -17,6 +17,15 @@ def valid_feed_name(name) -> bool:
             and all(part not in ('', '.', '..') for part in name.split('/')))
 
 
+
+_PLAIN_RE = re.compile(r'[A-Za-z0-9_.-]{1,64}')
+
+
+def plain_name(name, dots=True) -> bool:
+    """A name without folders: letters, numbers, - and _ (and . unless dots=False), at most 64."""
+    return isinstance(name, str) and _PLAIN_RE.fullmatch(name) is not None and (dots or '.' not in name)
+
+
 def valid_file_name(name) -> bool:
     """A plain file name: no folders, drive letters or control characters."""
     return (isinstance(name, str) and 0 < len(name) <= 255 and name not in ('.', '..')

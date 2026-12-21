@@ -12,7 +12,6 @@ Decodes STANAG 4609 packets and shows in human-readable format
 
 import sys
 import os
-import struct
 import json
 import subprocess
 import tempfile
@@ -185,7 +184,7 @@ def read_klv_file(klv_file_path, is_temp=False):
                 
                 offset += packet_size
                 
-            except Exception as e:
+            except Exception:
                 offset += 1
                 continue
     

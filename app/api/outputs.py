@@ -58,7 +58,7 @@ import requests
 
 from app.config import DATA_DIR, MEDIAMTX_RTSP_URL, MEDIAMTX_API_URL
 from app.auth import audit_log, write_private
-from app.utils.names import redact
+from app.utils.names import plain_name, redact
 from app.services.srt import key_param
 from app.services.ts_klv_fix import KlvAsyncFixer
 
@@ -67,7 +67,6 @@ logger = logging.getLogger(__name__)
 outputs_bp = Blueprint('outputs', __name__)
 
 _FILE = os.path.join(DATA_DIR, 'outputs.json')
-_NAME_RE = re.compile(r'^[A-Za-z0-9_.\-]{1,64}$')
 _SCHEMES = ('udp', 'srt', 'rtsp', 'rtmp', 'rtmps')
 _SRT_HOST = urlparse(MEDIAMTX_RTSP_URL).hostname or '127.0.0.1'
 _SRT_PORT = int(os.environ.get('MEDIAMTX_SRT_PORT', '8890'))
@@ -470,7 +469,7 @@ def _check(body, partial=False):
     clean = {}
     if 'stream' in body or not partial:
         s = (body.get('stream') or '').strip()
-        if not _NAME_RE.match(s):
+        if not plain_name(s):
             return None, 'Choose which feed to send.'
         clean['stream'] = s
     if 'url' in body or not partial:
@@ -614,7 +613,7 @@ def _auto_url(feed):
 def _list_feeds():
     r = requests.get(f'{MEDIAMTX_API_URL}/v3/paths/list', timeout=3)
     r.raise_for_status()
-    return [i['name'] for i in r.json().get('items', []) if _NAME_RE.match(i.get('name', ''))]
+    return [i['name'] for i in r.json().get('items', []) if plain_name(i.get('name'))]
 
 
 def _sync_auto(feeds=None):
@@ -714,7 +713,7 @@ def set_upstream():
     enabled = bool(body.get('enabled', True))
     if not server or not _HOST_RE.match(server):
         return jsonify({'error': 'Enter the upstream server address, e.g. 10.1.2.3 (add :port if it is not 554).'}), 400
-    if not _NAME_RE.match(group):
+    if not plain_name(group):
         return jsonify({'error': 'Enter a group name using letters, numbers, - _ or . only.'}), 400
     prev = _cot_cfg()
     cot_enabled = bool(body.get('cot_enabled', prev['enabled']))

@@ -12,6 +12,7 @@ survives a restart, and pushes the change to the running MediaMTX through
 its config API so no restart is needed.
 """
 from flask import Blueprint, request, jsonify
+from app.utils.names import plain_name
 import json
 import logging
 import os
@@ -39,7 +40,6 @@ _FEED_RE = re.compile(
     r'^[ \t]+(?P<name>[A-Za-z0-9_.\-]+):[ \t]*\r?\n'
     r'[ \t]+source:[ \t]*udp\+mpegts://(?P<addr>[\d.]+):(?P<port>\d+)(?P<query>\?\S*)?',
     re.M)
-_NAME_RE = re.compile(r'^[A-Za-z0-9_.\-]{1,64}$')
 _IP_RE = re.compile(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$')
 _NIC_RE = re.compile(r'^[^\r\n\t?&#=]{1,64}$')
 
@@ -151,7 +151,7 @@ def _validate(raw_feeds):
         src = str(rf.get('source_filter', '') or '').strip()
         label = f"Feed {i}" + (f" ({name})" if name else '')
 
-        if not _NAME_RE.match(name):
+        if not plain_name(name):
             return None, f'{label}: name may only contain letters, numbers, - _ and . (max 64)'
         if name.endswith('_hls'):
             return None, f'{label}: names ending in _hls are reserved by the app'

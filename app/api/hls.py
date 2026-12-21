@@ -93,10 +93,6 @@ def _playlist_response(filepath, check_abr_stream=None):
     return resp
 
 
-def _valid_stream(name):
-    return valid_feed_name(name)
-
-
 # ------------------------------------------------------------------
 # ABR management endpoints
 # ------------------------------------------------------------------
@@ -136,7 +132,7 @@ def list_abr():
 @hls_bp.route('/hls/<path:stream_name>/master.m3u8')
 def serve_master_playlist(stream_name):
     """Serve the ABR master playlist (raw m3u8, always)."""
-    if not _valid_stream(stream_name):
+    if not valid_feed_name(stream_name):
         abort(400)
     filepath = os.path.join(HLS_OUTPUT_DIR, stream_name, 'master.m3u8')
 
@@ -155,7 +151,7 @@ def serve_master_playlist(stream_name):
 @hls_bp.route('/hls/<path:stream_name>/player')
 def serve_player(stream_name):
     """Embedded hls.js player page for browser viewing."""
-    if not _valid_stream(stream_name):
+    if not valid_feed_name(stream_name):
         abort(400)
     return _serve_player_page(stream_name)
 
@@ -178,7 +174,7 @@ def _serve_player_page(stream_name):
         source_label = 'Native'
 
     # Escape any user-controlled values before interpolation into HTML/JS.
-    # stream_name is validated by _valid_stream() upstream, but defence-in-depth.
+    # stream_name is validated by valid_feed_name() upstream, but defence-in-depth.
     safe_stream_name = html.escape(stream_name, quote=True)
     safe_m3u8_url = html.escape(m3u8_url, quote=True)
     safe_source_label = html.escape(source_label, quote=True)
@@ -360,7 +356,7 @@ def _serve_player_page(stream_name):
 @hls_bp.route('/hls/<path:stream_name>/v<int:variant>/index.m3u8')
 def serve_variant_playlist(stream_name, variant):
     """Serve a variant (rendition) playlist. Returns 503 when ABR not running."""
-    if not _valid_stream(stream_name):
+    if not valid_feed_name(stream_name):
         abort(400)
     filepath = os.path.join(HLS_OUTPUT_DIR, stream_name, f'v{variant}', 'index.m3u8')
     return _cors(_playlist_response(filepath, check_abr_stream=stream_name))
@@ -369,7 +365,7 @@ def serve_variant_playlist(stream_name, variant):
 @hls_bp.route('/hls/<path:stream_name>/v<int:variant>/<filename>')
 def serve_segment(stream_name, variant, filename):
     """Serve an HLS segment file (.ts)."""
-    if not _valid_stream(stream_name):
+    if not valid_feed_name(stream_name):
         abort(400)
     variant_dir = os.path.join(HLS_OUTPUT_DIR, stream_name, f'v{variant}')
     if not os.path.isdir(variant_dir):
@@ -394,7 +390,7 @@ def proxy_mediamtx_hls(stream_name, filename):
     Optional query param: ?videoonly=1  — strips audio renditions from M3U8
     playlists (useful for muted video wall cells to avoid broken audio tracks).
     """
-    if not _valid_stream(stream_name):
+    if not valid_feed_name(stream_name):
         return _cors(jsonify({'error': 'Invalid stream name'})), 400
     if not re.match(r'^[a-zA-Z0-9_./-]+\.(m3u8|ts|m4s|mp4)$', filename) or '..' in filename:
         return _cors(jsonify({'error': 'Invalid filename'})), 400

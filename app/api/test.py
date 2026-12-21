@@ -8,7 +8,6 @@ This is distributed in the hope that it will be useful, but without any warranty
 Test Pattern API endpoints
 """
 import logging
-import os
 import re
 import subprocess
 import time
@@ -16,6 +15,7 @@ import uuid
 from flask import Blueprint, request, jsonify
 
 from app.services.srt import key_param
+from app.utils.names import plain_name
 
 logger = logging.getLogger(__name__)
 
@@ -23,12 +23,6 @@ test_bp = Blueprint('test', __name__, url_prefix='/api/test')
 
 # Store active test processes
 active_tests = {}
-
-# Stream name validation — only safe characters
-_STREAM_NAME_RE = re.compile(r'^[a-zA-Z0-9_-]+$')
-
-def _validate_stream_name(name: str) -> bool:
-    return bool(name) and len(name) <= 64 and bool(_STREAM_NAME_RE.match(name))
 
 _RESOLUTION_RE = re.compile(r'^\d{1,5}x\d{1,5}$')
 
@@ -100,7 +94,7 @@ def _start_test(protocol: str):
 
     if not stream_name:
         return jsonify({'success': False, 'error': 'streamName is required'}), 400
-    if not _validate_stream_name(stream_name):
+    if not plain_name(stream_name, dots=False):
         return jsonify({'success': False, 'error': 'Invalid stream name (alphanumeric, dash, underscore only, max 64 chars)'}), 400
     if not _validate_resolution(resolution):
         return jsonify({'success': False, 'error': 'Invalid resolution format (e.g. 1280x720)'}), 400

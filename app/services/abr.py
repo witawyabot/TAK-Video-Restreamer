@@ -50,7 +50,6 @@ ABR_SETTINGS_FILE = os.path.join(DATA_DIR, 'abr_settings.json')
 ABR_STATE_FILE = os.path.join(DATA_DIR, 'abr_state.json')
 
 # HLS tuning
-HLS_LOW_LATENCY_MODE = os.environ.get('HLS_LOW_LATENCY_MODE', '').lower() == 'true'
 HLS_SEGMENT_DURATION = int(os.environ.get('HLS_SEGMENT_DURATION', 2))
 HLS_LIST_SIZE = int(os.environ.get('HLS_LIST_SIZE', 10))
 
@@ -335,11 +334,6 @@ class ABRManager:
             names = list(self._streams.keys())
         for name in names:
             self.stop(name)
-
-    def get_hls_dir(self, stream_name: str) -> Optional[str]:
-        """Return the HLS output directory for a stream, or None."""
-        d = os.path.join(HLS_OUTPUT_DIR, stream_name)
-        return d if os.path.isdir(d) else None
 
     def apply_settings(self, settings: dict):
         """Apply new ABR settings by restarting all active ABR processes."""

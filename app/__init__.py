@@ -15,7 +15,7 @@ from flask_cors import CORS
 from flask_socketio import SocketIO
 
 # Import configuration and state
-from app.config import SECRET_KEY, PORT, CORS_ORIGINS, LOG_LEVEL, LOGS_DIR, LOG_MAX_BYTES, LOG_BACKUP_COUNT
+from app.config import SECRET_KEY, CORS_ORIGINS, LOG_LEVEL, LOGS_DIR, LOG_MAX_BYTES, LOG_BACKUP_COUNT
 
 # Import blueprints
 from app.api import health_bp, streams_bp, recordings_bp, settings_bp, utils_bp, test_bp, hls_bp, auth_bp, tls_bp

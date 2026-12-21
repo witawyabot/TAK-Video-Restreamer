@@ -61,8 +61,6 @@
         return [180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))), lon];
     }
 
-    const fmt = (n, d) => (n == null ? '—' : n.toFixed(d));
-
     // WGS84 lat/lon -> MGRS (1 m precision), e.g. "18S UJ 23487 06483".
     // Outside the UTM band (beyond 84°N / 80°S) falls back to lat/lon.
     function toMGRS(lat, lon) {

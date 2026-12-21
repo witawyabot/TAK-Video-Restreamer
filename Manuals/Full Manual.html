@@ -2089,8 +2089,7 @@ Content-Type: application/json
   # - SECRET_KEY=your-secret     # Flask session secret (auto-generated if omitted)
   - ENABLE_GPU_ENCODING=1        # Optional: Enable NVIDIA GPU encoding
   # - AUTO_GENERATE_CERTS=true   # Optional: auto-generate self-signed TLS certs on startup
-  # - HLS_LOW_LATENCY_MODE=true  # Optional: enable low-latency HLS (shorter segments)
-  # - CORS_ORIGINS=https://dashboard.example.com  # Other web sites that may use the API from a browser
+    # - CORS_ORIGINS=https://dashboard.example.com  # Other web sites that may use the API from a browser
   # - HLS_CONVERT_MAX=4          # How many FEED_hls conversions may run at once
 </code></pre>
 <p><strong>Security Note - CORS Configuration:</strong></p>
@@ -2804,11 +2803,6 @@ Check the FFmpeg log at <code>data/logs/ffmpeg/{stream}.log</code>. Common cause
 <td><code>HLS_LIST_SIZE</code></td>
 <td><code>10</code></td>
 <td>Number of segments in playlist</td>
-</tr>
-<tr>
-<td><code>HLS_LOW_LATENCY_MODE</code></td>
-<td><code>false</code></td>
-<td>Enable low-latency HLS (shorter segments, faster start)</td>
 </tr>
 <tr>
 <td><code>FFMPEG_LOG_DIR</code></td>

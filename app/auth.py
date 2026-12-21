@@ -26,7 +26,7 @@ import time
 from datetime import datetime, timezone
 
 from flask import g, has_request_context, request, jsonify, redirect, url_for
-from flask_login import LoginManager, UserMixin, login_user, logout_user, current_user, login_required
+from flask_login import LoginManager, UserMixin, current_user
 
 from app.config import DATA_DIR
 

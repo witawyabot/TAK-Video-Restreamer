@@ -34,7 +34,6 @@ import sys
 import struct
 import time
 import argparse
-import threading
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, Tuple, List
 import logging
@@ -45,36 +44,6 @@ try:
     REQUESTS_AVAILABLE = True
 except ImportError:
     REQUESTS_AVAILABLE = False
-
-try:
-    import websockets
-    WEBSOCKETS_AVAILABLE = True
-except ImportError:
-    WEBSOCKETS_AVAILABLE = False
-
-# KLV encoding library (optional - currently not used due to bugs in v0.0.3)
-# See module docstring for rationale
-try:
-    from klvdata import StreamParser
-    from klvdata.common import datetime_to_bytes
-    from klvdata.misb0601 import (
-        UASLocalMetadataSet,
-        PrecisionTimeStamp,
-        MissionID,
-        PlatformDesignation,
-        PlatformHeadingAngle,
-        SensorLatitude,
-        SensorLongitude,
-        SensorTrueAltitude,
-        FrameCenterLatitude,
-        FrameCenterLongitude,
-        FrameCenterElevation,
-    )
-    KLVDATA_AVAILABLE = True
-except ImportError:
-    KLVDATA_AVAILABLE = False
-    # Note: This is intentionally silent - klvdata is optional
-    # and not currently used in production code
 
 
 # 16-byte Universal Label for the UAS Datalink Local Set (MISB ST 0601)
@@ -281,14 +250,6 @@ ST0601_ITEMS = {
 # Backwards-compatible name lookup (this used to be the whole tag table)
 STANAG_4609_TAGS = {tag: spec['name'] for tag, spec in ST0601_ITEMS.items()}
 
-# Items ST 0601.19 Table 1 permits more than once in a single Local Set. Packet
-# order is significant for these, so decoded packets keep an ordered item list
-# alongside the name-keyed dictionary.
-REPEATABLE_TAGS = {tag for tag, spec in ST0601_ITEMS.items() if spec.get('repeatable')}
-
-# Items that must not be generated in new metadata
-DEPRECATED_TAGS = {tag for tag, spec in ST0601_ITEMS.items() if spec.get('deprecated')}
-
 
 # --------------------------------------------------------------------------
 # BER / BER-OID encoding helpers (Motion Imagery Handbook s7.3.1, s7.3.2)
@@ -430,15 +391,6 @@ class UnifiedKLVParser:
     def _setup_logging(self) -> logging.Logger:
         """Setup logging configuration"""
         return logging.getLogger('UnifiedKLVParser')
-
-    def parse_ber_length(self, data: bytes, offset: int) -> Tuple[int, int]:
-        """Parse a BER length field. Returns (length, new_offset)."""
-        length, new_offset = decode_ber_length(data, offset)
-        return (0 if length is None else length), new_offset
-
-    def parse_ber_oid(self, data: bytes, offset: int) -> Tuple[Optional[int], int]:
-        """Parse a BER-OID item key. Returns (tag, new_offset)."""
-        return decode_ber_oid(data, offset)
 
     def parse_klv_packet(self, data: bytes) -> Dict[str, Any]:
         """
@@ -624,16 +576,6 @@ class UnifiedKLVParser:
             entry['position'] = position
             indexed[key] = entry
         return indexed
-
-    def _parse_tag_value(self, tag: int, data: bytes) -> Tuple[Any, Any]:
-        """
-        Parse an individual item value (MISB ST 0601.19).
-        Returns: (decoded_value, raw_value_in_specified_format)
-        """
-        if len(data) == 0:
-            return None, None
-        item = self._decode_item(tag, data)
-        return item['value'], item['raw_value']
 
     def send_to_api(self, klv_data: Dict[str, Any]) -> bool:
         """Send parsed KLV data to the API"""

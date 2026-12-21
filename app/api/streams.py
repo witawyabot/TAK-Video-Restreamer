@@ -23,15 +23,13 @@ from app.config import (
 )
 from app.state import (
     active_recordings, active_pull_streams, pull_stream_configs,
-    thumbnail_executor, post_processing_queue,
+    post_processing_queue,
     recording_lock, pull_stream_lock, hidden_streams, hidden_streams_lock
 )
 from app.auth import write_private
 from app.utils.names import redact as _redact_url
 from app.services.srt import key_param
 from app.services.mediamtx import MediaMTXClient
-from app.utils.codec_detection import detect_stream_codec, analyze_recording
-from app.utils.thumbnail import generate_thumbnail
 from app.websocket.broadcast import broadcast
 import logging
 import json
@@ -279,6 +277,22 @@ _SOURCE_TYPE_ENDPOINTS = {
 }
 
 
+def _connections(endpoint: str) -> dict:
+    """{connection id: remote address without port} from one MediaMTX connection list."""
+    result = {}
+    try:
+        resp = http_requests.get(f'{MEDIAMTX_API_URL}{endpoint}', timeout=3)
+        if resp.status_code == 200:
+            for item in resp.json().get('items', []):
+                conn_id = item.get('id', '')
+                raw = item.get('remoteAddr', '')
+                if conn_id and raw:
+                    result[conn_id] = raw.rsplit(':', 1)[0]
+    except Exception as e:
+        logger.debug(f"Could not fetch connections from {endpoint}: {e}")
+    return result
+
+
 def _fetch_connection_map() -> dict:
     """Fetch all active connections from MediaMTX once per list_streams() call.
 
@@ -288,16 +302,7 @@ def _fetch_connection_map() -> dict:
     """
     result = {}
     for endpoint in _SOURCE_TYPE_ENDPOINTS.values():
-        try:
-            resp = http_requests.get(f'{MEDIAMTX_API_URL}{endpoint}', timeout=3)
-            if resp.status_code == 200:
-                for item in resp.json().get('items', []):
-                    conn_id = item.get('id', '')
-                    raw = item.get('remoteAddr', '')
-                    if conn_id and raw:
-                        result[conn_id] = raw.rsplit(':', 1)[0]
-        except Exception as e:
-            logger.debug(f"Could not fetch connections from {endpoint}: {e}")
+        result.update(_connections(endpoint))
     return result
 
 
@@ -322,17 +327,7 @@ def _resolve_source_info(source: dict | None, conn_map: dict | None = None) -> d
         # Fallback: individual fetch (used by single-stream GET endpoints)
         endpoint = _SOURCE_TYPE_ENDPOINTS.get(src_type)
         if endpoint and src_id:
-            try:
-                resp = http_requests.get(f'{MEDIAMTX_API_URL}{endpoint}', timeout=3)
-                if resp.status_code == 200:
-                    for item in resp.json().get('items', []):
-                        if item.get('id') == src_id:
-                            raw = item.get('remoteAddr', '')
-                            if raw:
-                                address = raw.rsplit(':', 1)[0]
-                            break
-            except Exception as e:
-                logger.debug(f"Could not resolve source address for {src_type}/{src_id}: {e}")
+            address = _connections(endpoint).get(src_id)
 
     return {'protocol': protocol, 'sourceAddress': address}
 

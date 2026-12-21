@@ -360,25 +360,6 @@ def renew_letsencrypt() -> dict:
 
 
 # ------------------------------------------------------------------
-# MediaMTX RTSPS config management
-# ------------------------------------------------------------------
-
-def get_mediamtx_rtsps_snippet(enabled: bool) -> str:
-    """Return the RTSPS section for mediamtx.yml."""
-    if enabled:
-        return (
-            f"rtspsAddress: 0.0.0.0:8555\n"
-            f"rtspEncryption: optional\n"
-            f"rtspServerCert: {os.path.join(CERTS_DIR, 'server.crt')}\n"
-            f"rtspServerKey: {os.path.join(CERTS_DIR, 'server.key')}\n"
-        )
-    return (
-        "# rtspsAddress: 0.0.0.0:8555\n"
-        "# rtspEncryption: optional\n"
-    )
-
-
-# ------------------------------------------------------------------
 # Helpers
 # ------------------------------------------------------------------
 

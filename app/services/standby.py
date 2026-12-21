@@ -90,28 +90,6 @@ class StandbyManager:
         with self._lock:
             return list(self._streams.values())
 
-    def get_standby_streams(self) -> list:
-        """Return only standby streams."""
-        with self._lock:
-            return [s for s in self._streams.values() if s['status'] == 'standby']
-
-    def get_active_streams(self) -> list:
-        """Return only active streams."""
-        with self._lock:
-            return [s for s in self._streams.values() if s['status'] == 'active']
-
-    def is_standby(self, stream_name: str) -> bool:
-        with self._lock:
-            s = self._streams.get(stream_name)
-            return s is not None and s['status'] == 'standby'
-
-    def clear_all(self):
-        """Remove all standby entries."""
-        with self._lock:
-            self._streams.clear()
-            self._persist()
-        broadcast('stream_standby_update', [])
-
     # ------------------------------------------------------------------
     # Timeout sweep
     # ------------------------------------------------------------------

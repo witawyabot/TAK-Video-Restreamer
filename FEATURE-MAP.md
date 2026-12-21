@@ -525,7 +525,6 @@ All in `DATA_DIR` (default `/opt/app/data`, local: `data/`).
 | `HLS_LIST_SIZE` | `10` | Number of segments in HLS playlist |
 | `CORS_ORIGINS` | empty (none) | Other web sites that may use the API, live updates and frames |
 | `HLS_CONVERT_MAX` | `4` | How many `_hls` conversions may run at once |
-| `HLS_LOW_LATENCY_MODE` | `false` | Low-latency HLS (shorter segments, faster start) |
 | `AUTO_GENERATE_CERTS` | `false` | Auto-generate self-signed TLS certs on startup |
 | `LOG_LEVEL` | `INFO` | Python logging level |
 
