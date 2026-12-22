@@ -4,7 +4,7 @@
 
 This is a modified version of **TAK Video Restreamer** by RTX BBN Technologies, published at
 https://github.com/raytheonbbn/tak-video-restreamer. It is based on the version of 15 September 2026
-and was last changed on **21 December 2026**. It is not the official version, and RTX BBN Technologies,
+and was last changed on **22 December 2026**. It is not the official version, and RTX BBN Technologies,
 SIFT, AFRL and the United States Air Force have not reviewed or endorsed it. Their names and logos
 belong to them.
 
@@ -15,6 +15,7 @@ Main changes:
 - CoT receiving, viewing and forwarding, VPN page, web page over HTTPS only
 - Security changes to sign-in, live updates, recordings, file access, VPN profiles and SRT
 - Recording conversion repaired
+- Video server (MediaMTX) and Python packages updated to fix known security holes
 - The source code of the running version can be downloaded from its web page (`/source`)
 
 ## License

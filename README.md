@@ -232,8 +232,8 @@ For environment variables and port configuration, see [Configuration](#configura
 
 ## Architecture
 
-- **Flask 3.0** (Python 3.11) — REST API and WebSocket server (Gunicorn + eventlet, single worker)
-- **MediaMTX v1.19.2** — Multi-protocol streaming engine; `rtspDemuxMpegts: yes` is set under `pathDefaults` so MPEG-TS-over-RTSP publishes from UAS/drone tools are unwrapped into elementary tracks (H.264/H.265/AAC/KLV) before routing — external clients like CloudTAK get native tracks instead of an opaque MPEG-TS blob
+- **Flask 3.1** (Python 3.11) — REST API and WebSocket server (single process, threads)
+- **MediaMTX v1.22.1** — Multi-protocol streaming engine; `rtspDemuxMpegts: yes` is set under `pathDefaults` so MPEG-TS-over-RTSP publishes from UAS/drone tools are unwrapped into elementary tracks (H.264/H.265/AAC/KLV) before routing — external clients like CloudTAK get native tracks instead of an opaque MPEG-TS blob
 - **FFmpeg** — Video processing, recording, and transcoding
 - **Flask-Login** — Session-based authentication
 - **Flask-Limiter** — Rate limiting (sign-in)
@@ -3141,7 +3141,7 @@ On Windows, `localhost` may resolve to `::1` (IPv6) before `127.0.0.1` (IPv4). I
 
 ## License
 
-This is a modified version of [TAK Video Restreamer by RTX BBN Technologies](https://github.com/raytheonbbn/tak-video-restreamer), last changed on 21 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for the changes and the other software used. Everyone who uses the web page can download the source code there (`/source`).
+This is a modified version of [TAK Video Restreamer by RTX BBN Technologies](https://github.com/raytheonbbn/tak-video-restreamer), last changed on 22 December 2026. The whole of it is released under the GNU Affero General Public License, version 3: see [LICENSE](LICENSE), and [NOTICE.md](NOTICE.md) for the changes and the other software used. Everyone who uses the web page can download the source code there (`/source`).
 
 The notice of the original version:
 

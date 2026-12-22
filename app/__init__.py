@@ -96,10 +96,9 @@ def create_app():
         CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
     
     # Initialize SocketIO
-    # async_mode='eventlet' matches the Gunicorn --worker-class eventlet deployment.
-    # In direct socketio.run() (dev mode) eventlet is also used, staying consistent.
-    # On Python 3.13+, eventlet is incompatible; set SOCKETIO_ASYNC_MODE=threading to override.
-    socketio_async_mode = os.environ.get('SOCKETIO_ASYNC_MODE', 'eventlet')
+    # Threads, as every start script sets. SOCKETIO_ASYNC_MODE can choose another mode
+    # if its package is installed (eventlet and gevent are not).
+    socketio_async_mode = os.environ.get('SOCKETIO_ASYNC_MODE', 'threading')
     socketio = SocketIO(app,
                        cors_allowed_origins=socketio_origins,
                        async_mode=socketio_async_mode,

@@ -37,7 +37,7 @@ Intended as a porting reference.
 
 | Component | Technology | Purpose |
 |---|---|---|
-| Web server | Flask + Flask-SocketIO (eventlet) | REST API, WebSocket, static file serving |
+| Web server | Flask + Flask-SocketIO (threads) | REST API, WebSocket, static file serving |
 | Media server | MediaMTX | RTSP/SRT/RTMP/WebRTC/HLS ingest & relay |
 | Transcoding | FFmpeg | Recording, ABR HLS, pull streams, test patterns |
 | ABR HLS | Flask serves segments from disk | Multi-bitrate adaptive streaming |

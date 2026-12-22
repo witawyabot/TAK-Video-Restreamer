@@ -233,7 +233,7 @@ def monitor_streams_for_auto_record():
         time.sleep(2)
 
 
-# Create Flask app at module level for Gunicorn
+# Create the Flask app at module level, so main.py can also be imported
 app = create_app()
 socketio = app.socketio
 
@@ -267,8 +267,8 @@ if __name__ == '__main__':
     socketio.run(app, host='0.0.0.0', port=PORT, debug=False, allow_unsafe_werkzeug=True,
                  **enable_https(app))
 else:
-    # When running under Gunicorn, start the monitor thread
+    # When imported by another program, start the monitor thread
     monitor_thread = threading.Thread(target=monitor_streams_for_auto_record, daemon=True)
     monitor_thread.start()
-    logger.info("Auto-record monitor thread started (Gunicorn mode)")
+    logger.info("Auto-record monitor thread started (imported mode)")
     start_cleanup_service()

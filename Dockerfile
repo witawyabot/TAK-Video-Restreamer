@@ -16,15 +16,15 @@ WORKDIR /opt/app
 # MediaMTX for the build machine's architecture (amd64 / arm64 / armv7)
 # The download is checked against its published SHA-256. For another version, also give
 # --build-arg MEDIAMTX_SHA256=... (from checksums.sha256 of that release).
-ARG MEDIAMTX_VERSION=v1.19.2
+ARG MEDIAMTX_VERSION=v1.22.1
 ARG MEDIAMTX_SHA256=
 ARG TARGETARCH
 RUN set -e; \
     arch="${TARGETARCH:-$(dpkg --print-architecture)}"; \
     case "$arch" in \
-        amd64) mtx=amd64; sha=f9c601cc303ceca8fad2883917b022882672c5bc56311e92dbceb16e5f20c60c ;; \
-        arm64) mtx=arm64; sha=562f419912a8668c18216a9e8c95359ec82fbb754e4a44e2953ef62b98eec688 ;; \
-        arm|armhf) mtx=armv7; sha=de0afed5ba33df231a6c3321207b4a906f1da9be7ce8b3efac008928e982ca6d ;; \
+        amd64) mtx=amd64; sha=654fefeaefacec7af6b439ab918cddef24189111a50a6df23ee29aa0c0c31d13 ;; \
+        arm64) mtx=arm64; sha=8e87db9faa4f875a1edbae708cfc817ded30ea24a0a249a7f30ae46015d53bf7 ;; \
+        arm|armhf) mtx=armv7; sha=59d3229af50547ee05d47f6ed4e5853b033676b820434f8a392f2fcde8ab4a7f ;; \
         *) echo "Unsupported CPU architecture: $arch" >&2; exit 1 ;; \
     esac; \
     wget -q "https://github.com/bluenviron/mediamtx/releases/download/${MEDIAMTX_VERSION}/mediamtx_${MEDIAMTX_VERSION}_linux_${mtx}.tar.gz" -O /tmp/mtx.tgz; \

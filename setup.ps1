@@ -7,7 +7,7 @@
       1. Python 3.11            (installed with winget if missing)
       2. Python venv            (.\venv_media) + all packages from requirements.txt
       3. FFmpeg + FFprobe       (.\ffmpeg-local)
-      4. MediaMTX v1.19.2       (.\mediamtx-local, same version as the Dockerfile)
+      4. MediaMTX v1.22.1       (.\mediamtx-local, same version as the Dockerfile)
       5. OpenSSL                (installed with winget if missing; used by the app's TLS page)
       6. data\ folders + a self-signed TLS cert (enables RTSPS)
       7. Optional: multicast stream entries in mediaMTX.yml (-MulticastStreams)
@@ -62,7 +62,7 @@ $DataDir       = Join-Path $Root 'data'
 $CertsDir      = Join-Path $DataDir 'certs'
 $LogFile       = Join-Path $Root 'setup.log'
 
-$MediamtxVersion = 'v1.19.2'
+$MediamtxVersion = 'v1.22.1'
 $PythonWingetId  = 'Python.Python.3.11'
 $OpenSSLWingetId = 'ShiningLight.OpenSSL.Light'
 $FfmpegUrl       = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip'
@@ -207,7 +207,7 @@ try {
         & $VenvPython -m pip install -r $Requirements @pipSrc --disable-pip-version-check
         if ($LASTEXITCODE -ne 0) { throw "pip install -r requirements.txt failed. See output above." }
 
-        & $VenvPython -c "import flask, flask_socketio, flask_cors, flask_login, flask_limiter, eventlet, requests, gunicorn; print('imports ok')"
+        & $VenvPython -c "import flask, flask_socketio, flask_cors, flask_login, flask_limiter, requests; print('imports ok')"
         if ($LASTEXITCODE -ne 0) { throw "Installed packages failed to import." }
         Write-Ok "All Python packages installed and importable"
     }
@@ -244,7 +244,7 @@ try {
         $url = "https://github.com/bluenviron/mediamtx/releases/download/$MediamtxVersion/mediamtx_${MediamtxVersion}_windows_amd64.zip"
         Write-Info "Downloading $url"
         Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
-        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '53028b551afcc8d9ddbd56eb8406d5b31e395e5505d52e28347f211696be9345') {
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2') {
             Remove-Item $zip -Force
             throw "The MediaMTX download is not the expected file (wrong checksum). Nothing was installed."
         }

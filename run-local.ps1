@@ -35,7 +35,7 @@ $env:PORT                = "3000"
 $env:MEDIAMTX_API_URL    = "http://127.0.0.1:8889"
 $env:MEDIAMTX_HLS_URL    = "http://127.0.0.1:8888"
 # Threaded web server: one slow request no longer freezes every other page and
-# the live-update connection (eventlet needs monkey-patching, which Windows runs lack).
+# the live-update connection.
 $env:SOCKETIO_ASYNC_MODE = "threading"
 $env:PYTHONUNBUFFERED    = "1"
 $env:PYTHONIOENCODING    = "utf-8"   # app logs emoji; the Windows console's cp1252 can't encode them
@@ -198,8 +198,8 @@ foreach ($dir in @($StreamsDir, $LogsDir, $HlsDir, $CertsDir, (Split-Path $Media
 # ─── Download mediamtx Windows binary if missing ─────────────────────────────
 if (-not (Test-Path $MediamtxExe)) {
     # The version this program was tested with, checked against its published SHA-256
-    $version = "v1.19.2"
-    $sha256  = "53028b551afcc8d9ddbd56eb8406d5b31e395e5505d52e28347f211696be9345"
+    $version = "v1.22.1"
+    $sha256  = "6e089bab90e6bc95ac1493665935c27c6f0c317df085785f14ed704c366b80a2"
     $zipPath = Join-Path $env:TEMP "mediamtx_windows.zip"
     Write-Host "Downloading mediamtx $version..." -ForegroundColor Cyan
     Invoke-WebRequest -Uri "https://github.com/bluenviron/mediamtx/releases/download/$version/mediamtx_${version}_windows_amd64.zip" -OutFile $zipPath -UseBasicParsing
