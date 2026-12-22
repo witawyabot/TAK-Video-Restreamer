@@ -70,16 +70,16 @@ def _build_test_cmd(protocol: str, stream_name: str, resolution: str,
     # Output
     if protocol == 'srt':
         cmd.extend(['-f', 'mpegts',
-                     f'srt://localhost:8890?streamid=publish:{stream_name}{key_param()}'])
+                     f'srt://127.0.0.1:8890?streamid=publish:{stream_name}{key_param()}'])
     elif protocol == 'rtsps':
         cmd.extend(['-f', 'rtsp', '-rtsp_transport', 'tcp',
-                     f'rtsps://localhost:8555/{stream_name}'])
+                     f'rtsps://127.0.0.1:8555/{stream_name}'])
     elif protocol == 'rtsp-udp':
         cmd.extend(['-f', 'rtsp', '-rtsp_transport', 'udp',
-                     f'rtsp://localhost:8554/{stream_name}'])
+                     f'rtsp://127.0.0.1:8554/{stream_name}'])
     else:  # rtsp tcp
         cmd.extend(['-f', 'rtsp', '-rtsp_transport', 'tcp',
-                     f'rtsp://localhost:8554/{stream_name}'])
+                     f'rtsp://127.0.0.1:8554/{stream_name}'])
     return cmd
 
 

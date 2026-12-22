@@ -116,7 +116,7 @@ All endpoints require authentication unless noted.
 **Recording FFmpeg command details:**
 - Input: `rtsp://localhost:8554/<name>` (TCP) or `srt://localhost:8890?streamid=read:<name>`
 - Flags: `-err_detect ignore_err`, `-fflags +genpts+discardcorrupt`, `-flags low_delay`
-- Video: `libx264 ultrafast`, CRF 23, force 29.97 fps CFR, `vsync cfr`
+- Video: `libx264 ultrafast`, CRF 23, force 29.97 fps CFR, `fps_mode cfr`
 - Audio: `aac`, 128 kbps
 - Data: `-c:d copy` if KLV detected
 - Container: MOV with `-movflags +faststart+write_colr`

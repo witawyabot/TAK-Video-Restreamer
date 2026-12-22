@@ -239,7 +239,7 @@ Intended as a porting reference.</p>
 <p><strong>Recording FFmpeg command details:</strong>
 - Input: <code>rtsp://localhost:8554/&lt;name&gt;</code> (TCP) or <code>srt://localhost:8890?streamid=read:&lt;name&gt;</code>
 - Flags: <code>-err_detect ignore_err</code>, <code>-fflags +genpts+discardcorrupt</code>, <code>-flags low_delay</code>
-- Video: <code>libx264 ultrafast</code>, CRF 23, force 29.97 fps CFR, <code>vsync cfr</code>
+- Video: <code>libx264 ultrafast</code>, CRF 23, force 29.97 fps CFR, <code>fps_mode cfr</code>
 - Audio: <code>aac</code>, 128 kbps
 - Data: <code>-c:d copy</code> if KLV detected
 - Container: MOV with <code>-movflags +faststart+write_colr</code>

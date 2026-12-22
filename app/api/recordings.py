@@ -110,8 +110,8 @@ def start_recording(stream_name):
             logger.info(f"Recording {stream_name}: using cached codec info ({stream_info.get('codec')})")
         else:
             # Try RTSP first, then SRT
-            rtsp_url = f'rtsp://localhost:8554/{stream_name}'
-            srt_url = f'srt://localhost:8890?streamid=read:{stream_name}{key_param()}'
+            rtsp_url = f'rtsp://127.0.0.1:8554/{stream_name}'
+            srt_url = f'srt://127.0.0.1:8890?streamid=read:{stream_name}{key_param()}'
             stream_info = detect_stream_codec(rtsp_url, timeout=10)
             stream_url = rtsp_url
             input_options = ['-rtsp_transport', server_settings.get('rtsp_transport', 'tcp')]
@@ -208,7 +208,7 @@ def start_recording(stream_name):
                 '-tune', 'zerolatency',  # Optimize for streaming/recording
                 '-crf', '23',  # Balanced quality (lower = better, 23 is default)
                 '-r', '30000/1001',  # Force constant 29.97fps (NTSC drop-frame standard)
-                '-vsync', 'cfr',  # Constant frame rate mode
+                '-fps_mode', 'cfr',  # Constant frame rate (FFmpeg 5.1+; the old -vsync is gone in newer builds)
                 '-tag:v', 'avc1'
             ])
             logger.info(f"Recording with re-encoding (libx264 ultrafast) at CFR 29.97fps for drop-frame timecode sync")

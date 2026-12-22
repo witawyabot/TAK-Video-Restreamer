@@ -433,7 +433,7 @@ def validate_stream():
     Preflight-validate a live stream or recording for KLV and TAK-client compatibility.
 
     Request body (exactly one of):
-        {"streamName": "drone1"}              // validates rtsp://localhost:8554/drone1
+        {"streamName": "drone1"}              // validates rtsp://127.0.0.1:8554/drone1
         {"videoFile": "drone1/recording.ts"}  // a recording in STREAMS_DIR
 
     Optional:
@@ -457,7 +457,7 @@ def validate_stream():
         if stream_name:
             if not plain_name(stream_name, dots=False):
                 return jsonify({'error': 'Invalid stream name'}), 400
-            target = f'rtsp://localhost:8554/{stream_name}'
+            target = f'rtsp://127.0.0.1:8554/{stream_name}'
         else:
             target = _recording_file(video_file)
             if not target:

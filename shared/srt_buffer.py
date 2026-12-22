@@ -81,8 +81,8 @@ class SRTStreamBuffer:
         """Continuously capture from SRT with auto-reconnect"""
         while self.is_running:
             try:
-                # Use environment variable for SRT host (default to localhost for local development)
-                srt_host = os.environ.get('SRT_HOST', 'localhost')
+                # Use environment variable for SRT host (127.0.0.1: "localhost" can try IPv6 first, where the video server does not listen)
+                srt_host = os.environ.get('SRT_HOST', '127.0.0.1')
                 srt_port = os.environ.get('SRT_PORT', '8890')
                 streams_dir = os.environ.get('STREAMS_DIR', '/opt/app/streams')
 

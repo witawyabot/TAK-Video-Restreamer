@@ -571,7 +571,7 @@ def _build_pull_ffmpeg_args(source_url: str, stream_name: str) -> list:
         # (and any other non-AV streams) are carried losslessly. RTP cannot
         # carry KLV, which is a core TAK requirement.
         '-f', 'mpegts',
-        f'srt://localhost:8890?streamid=publish:{stream_name}{key_param()}'
+        f'srt://127.0.0.1:8890?streamid=publish:{stream_name}{key_param()}'
     ])
     return args
 
